@@ -1,0 +1,2024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Repo Summarizer — Technical Deep Dive</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#08090d;--bg2:#0d0f15;--bg3:#12151e;--bg4:#181c28;
+  --surface:#1a1e2e;--surface2:#222840;
+  --text:#d4daf0;--text2:#8a93b4;--text3:#5a6384;
+  --cyan:#00e5ff;--cyan2:#00b8d4;--cyan-dim:rgba(0,229,255,.12);
+  --amber:#ffc400;--amber2:#ff9100;--amber-dim:rgba(255,196,0,.1);
+  --magenta:#e040fb;--magenta2:#d500f9;--magenta-dim:rgba(224,64,251,.1);
+  --green:#00e676;--green2:#00c853;--green-dim:rgba(0,230,118,.1);
+  --red:#ff5252;--red-dim:rgba(255,82,82,.1);
+  --blue:#448aff;--blue-dim:rgba(68,138,255,.1);
+  --grad1:linear-gradient(135deg,var(--cyan),var(--magenta));
+  --grad2:linear-gradient(135deg,var(--amber),var(--red));
+  --mono:'JetBrains Mono',monospace;
+  --sans:'DM Sans',sans-serif;
+  --serif:'Instrument Serif',serif;
+  --radius:12px;--radius-sm:6px;
+}
+html{scroll-behavior:smooth;background:var(--bg)}
+body{font-family:var(--sans);color:var(--text);background:var(--bg);line-height:1.6;overflow-x:hidden}
+
+/* Noise overlay */
+body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  background-size:256px 256px;opacity:.4}
+
+/* Grid background */
+body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:
+    linear-gradient(rgba(0,229,255,.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,229,255,.03) 1px,transparent 1px);
+  background-size:60px 60px}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:var(--bg2)}
+::-webkit-scrollbar-thumb{background:var(--bg4);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--surface2)}
+
+/* Navigation */
+nav{position:fixed;top:0;left:0;right:0;z-index:100;
+  background:rgba(8,9,13,.85);backdrop-filter:blur(20px);
+  border-bottom:1px solid rgba(0,229,255,.08);padding:0 2rem;height:56px;
+  display:flex;align-items:center;gap:1.5rem}
+nav .logo{font-family:var(--mono);font-weight:700;font-size:.85rem;color:var(--cyan);
+  letter-spacing:2px;text-transform:uppercase;white-space:nowrap}
+nav .nav-links{display:flex;gap:.25rem;overflow-x:auto;flex:1;scrollbar-width:none}
+nav .nav-links::-webkit-scrollbar{display:none}
+nav a{font-size:.72rem;color:var(--text2);text-decoration:none;padding:.4rem .7rem;
+  border-radius:var(--radius-sm);transition:all .2s;white-space:nowrap;
+  font-family:var(--mono);letter-spacing:.5px}
+nav a:hover{color:var(--cyan);background:var(--cyan-dim)}
+nav a.active{color:var(--cyan);background:var(--cyan-dim)}
+
+/* Main layout */
+main{position:relative;z-index:1;max-width:1400px;margin:0 auto;padding:80px 2rem 4rem}
+
+/* Section styling */
+section{margin-bottom:5rem;scroll-margin-top:80px}
+.section-label{font-family:var(--mono);font-size:.65rem;color:var(--cyan);
+  letter-spacing:3px;text-transform:uppercase;margin-bottom:.75rem;
+  display:flex;align-items:center;gap:.5rem}
+.section-label::before{content:'';width:20px;height:1px;background:var(--cyan)}
+.section-title{font-family:var(--serif);font-size:2.5rem;font-weight:400;
+  color:#fff;line-height:1.2;margin-bottom:1rem}
+.section-title em{font-style:italic;color:var(--cyan)}
+.section-desc{color:var(--text2);font-size:.95rem;max-width:700px;margin-bottom:2.5rem;line-height:1.7}
+
+/* Cards */
+.card{background:var(--bg3);border:1px solid rgba(255,255,255,.05);
+  border-radius:var(--radius);padding:1.5rem;position:relative;overflow:hidden}
+.card::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(0,229,255,.2),transparent)}
+.card-glow{box-shadow:0 0 40px rgba(0,229,255,.03)}
+
+/* Code blocks */
+.code-block{background:var(--bg2);border:1px solid rgba(255,255,255,.05);
+  border-radius:var(--radius-sm);padding:1rem 1.25rem;font-family:var(--mono);
+  font-size:.75rem;line-height:1.7;overflow-x:auto;color:var(--text2)}
+.code-block .kw{color:var(--magenta)}
+.code-block .fn{color:var(--cyan)}
+.code-block .str{color:var(--green)}
+.code-block .cm{color:var(--text3)}
+.code-block .num{color:var(--amber)}
+.code-block .cls{color:var(--amber)}
+.code-block .op{color:var(--text3)}
+.code-block .param{color:var(--text)}
+.code-block .self{color:var(--red)}
+
+/* Tags / badges */
+.tag{display:inline-block;font-family:var(--mono);font-size:.65rem;
+  padding:.2rem .5rem;border-radius:3px;letter-spacing:.5px}
+.tag-cyan{background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(0,229,255,.15)}
+.tag-amber{background:var(--amber-dim);color:var(--amber);border:1px solid rgba(255,196,0,.15)}
+.tag-magenta{background:var(--magenta-dim);color:var(--magenta);border:1px solid rgba(224,64,251,.15)}
+.tag-green{background:var(--green-dim);color:var(--green);border:1px solid rgba(0,230,118,.15)}
+.tag-red{background:var(--red-dim);color:var(--red);border:1px solid rgba(255,82,82,.15)}
+.tag-blue{background:var(--blue-dim);color:var(--blue);border:1px solid rgba(68,138,255,.15)}
+
+/* ===== HERO ===== */
+.hero{text-align:center;padding:4rem 0 3rem;position:relative}
+.hero-badge{display:inline-flex;align-items:center;gap:.5rem;
+  background:var(--cyan-dim);border:1px solid rgba(0,229,255,.15);
+  border-radius:20px;padding:.35rem 1rem;font-family:var(--mono);
+  font-size:.7rem;color:var(--cyan);letter-spacing:1px;margin-bottom:1.5rem}
+.hero-badge .dot{width:6px;height:6px;border-radius:50%;background:var(--cyan);
+  animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.hero h1{font-family:var(--serif);font-size:clamp(2.5rem,6vw,4.5rem);
+  font-weight:400;color:#fff;line-height:1.1;margin-bottom:1rem}
+.hero h1 em{font-style:italic;background:var(--grad1);-webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;background-clip:text}
+.hero p{color:var(--text2);font-size:1.05rem;max-width:600px;margin:0 auto 2rem;line-height:1.7}
+.hero-stack{display:flex;justify-content:center;gap:.5rem;flex-wrap:wrap}
+
+/* ===== PIPELINE ===== */
+.pipeline-container{position:relative;overflow-x:auto;padding:2rem 0}
+.pipeline{display:flex;align-items:center;gap:0;min-width:900px}
+.pipe-node{flex-shrink:0;text-align:center;position:relative}
+.pipe-box{background:var(--bg3);border:1px solid rgba(255,255,255,.06);
+  border-radius:var(--radius);padding:.8rem 1rem;min-width:110px;
+  transition:all .3s;cursor:default;position:relative}
+.pipe-box:hover{border-color:rgba(0,229,255,.3);transform:translateY(-2px);
+  box-shadow:0 8px 30px rgba(0,229,255,.08)}
+.pipe-box .pipe-icon{font-size:1.2rem;margin-bottom:.3rem}
+.pipe-box .pipe-label{font-family:var(--mono);font-size:.65rem;color:var(--text2);
+  letter-spacing:.5px}
+.pipe-box .pipe-file{font-family:var(--mono);font-size:.55rem;color:var(--text3);
+  margin-top:.25rem}
+.pipe-arrow{flex-shrink:0;width:40px;height:2px;background:linear-gradient(90deg,
+  rgba(0,229,255,.1),rgba(0,229,255,.4));position:relative}
+.pipe-arrow::after{content:'';position:absolute;right:-4px;top:-4px;
+  border:5px solid transparent;border-left:6px solid rgba(0,229,255,.4)}
+.pipe-branch{display:flex;flex-direction:column;gap:.4rem;align-items:flex-start}
+.pipe-box.active{border-color:var(--cyan);box-shadow:0 0 20px rgba(0,229,255,.15)}
+.pipe-box.branch{min-width:130px;padding:.5rem .8rem}
+.pipe-box.branch .pipe-label{font-size:.6rem}
+.pipe-box.decision{border-color:rgba(255,196,0,.2);background:rgba(255,196,0,.03)}
+.pipe-box.decision .pipe-label{color:var(--amber)}
+
+/* Animate pipeline */
+.pipe-node{opacity:0;transform:translateY(10px);animation:fadeUp .5s forwards}
+@keyframes fadeUp{to{opacity:1;transform:translateY(0)}}
+.pipe-node:nth-child(1){animation-delay:.1s}
+.pipe-node:nth-child(2){animation-delay:.2s}
+.pipe-node:nth-child(3){animation-delay:.25s}
+.pipe-node:nth-child(4){animation-delay:.3s}
+.pipe-node:nth-child(5){animation-delay:.35s}
+.pipe-node:nth-child(6){animation-delay:.4s}
+.pipe-node:nth-child(7){animation-delay:.45s}
+.pipe-node:nth-child(8){animation-delay:.5s}
+.pipe-node:nth-child(9){animation-delay:.55s}
+.pipe-node:nth-child(10){animation-delay:.6s}
+.pipe-node:nth-child(11){animation-delay:.65s}
+.pipe-node:nth-child(12){animation-delay:.7s}
+.pipe-node:nth-child(13){animation-delay:.75s}
+.pipe-node:nth-child(14){animation-delay:.8s}
+.pipe-node:nth-child(15){animation-delay:.85s}
+
+/* ===== CALL GRAPH ===== */
+.graph-container{position:relative;border:1px solid rgba(255,255,255,.05);
+  border-radius:var(--radius);background:var(--bg2);overflow:hidden}
+.graph-canvas{width:100%;height:450px;display:block;cursor:grab}
+.graph-canvas:active{cursor:grabbing}
+.graph-legend{position:absolute;bottom:1rem;left:1rem;display:flex;gap:1rem;
+  font-family:var(--mono);font-size:.65rem;color:var(--text3)}
+.graph-legend span{display:flex;align-items:center;gap:.3rem}
+.graph-legend .dot{width:8px;height:8px;border-radius:50%}
+.graph-info{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem}
+.graph-step{padding:1rem;background:var(--bg3);border-radius:var(--radius-sm);
+  border-left:2px solid var(--cyan)}
+.graph-step h4{font-family:var(--mono);font-size:.75rem;color:var(--cyan);margin-bottom:.4rem}
+.graph-step p{font-size:.8rem;color:var(--text2);line-height:1.5}
+
+/* ===== CHUNKING VIZ ===== */
+.chunk-viz{display:flex;flex-direction:column;gap:1.5rem}
+.chunk-controls{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+.chunk-btn{font-family:var(--mono);font-size:.7rem;padding:.4rem 1rem;
+  background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(0,229,255,.2);
+  border-radius:var(--radius-sm);cursor:pointer;transition:all .2s}
+.chunk-btn:hover{background:rgba(0,229,255,.2)}
+.chunk-btn.active{background:var(--cyan);color:var(--bg)}
+.chunk-area{min-height:200px;background:var(--bg2);border-radius:var(--radius);
+  padding:1.5rem;border:1px solid rgba(255,255,255,.05);position:relative}
+.chunk-files{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}
+.chunk-file{padding:.4rem .8rem;border-radius:var(--radius-sm);
+  font-family:var(--mono);font-size:.65rem;border:1px solid rgba(255,255,255,.1);
+  transition:all .4s;position:relative;cursor:default}
+.chunk-file .file-tokens{font-size:.55rem;color:var(--text3);margin-top:.15rem}
+.chunk-buckets{display:flex;gap:1rem;margin-top:1rem}
+.chunk-bucket{flex:1;min-height:100px;border:1px dashed rgba(255,255,255,.1);
+  border-radius:var(--radius-sm);padding:.75rem;position:relative}
+.chunk-bucket-label{font-family:var(--mono);font-size:.6rem;color:var(--text3);
+  margin-bottom:.5rem;display:flex;justify-content:space-between}
+.chunk-bucket-fill{height:4px;background:var(--bg);border-radius:2px;margin-top:.5rem;overflow:hidden}
+.chunk-bucket-fill-bar{height:100%;border-radius:2px;transition:width .5s}
+
+/* ===== STRATEGY COMPARISON ===== */
+.strategy-slider{width:100%;margin:1rem 0}
+.strategy-slider input[type=range]{-webkit-appearance:none;width:100%;height:6px;
+  background:var(--bg2);border-radius:3px;outline:none}
+.strategy-slider input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;
+  width:18px;height:18px;border-radius:50%;background:var(--cyan);cursor:pointer;
+  box-shadow:0 0 10px rgba(0,229,255,.4)}
+.strategy-display{display:grid;grid-template-columns:1fr 1fr;gap:2rem;margin-top:1.5rem}
+.strategy-card{padding:1.5rem;border-radius:var(--radius);border:1px solid rgba(255,255,255,.06);
+  transition:all .5s}
+.strategy-card.active{border-color:var(--cyan);box-shadow:0 0 30px rgba(0,229,255,.08)}
+.strategy-card.inactive{opacity:.35;filter:grayscale(.5)}
+.strategy-card h4{font-family:var(--mono);font-size:.8rem;margin-bottom:.75rem}
+.strategy-card .flow{display:flex;flex-direction:column;gap:.4rem}
+.strategy-card .flow-step{display:flex;align-items:center;gap:.5rem;font-size:.75rem;
+  font-family:var(--mono);color:var(--text2)}
+.strategy-card .flow-step .icon{width:24px;height:24px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:.7rem;flex-shrink:0}
+
+/* ===== AST VIZ ===== */
+.ast-layout{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem}
+.ast-code{background:var(--bg2);border-radius:var(--radius);padding:1.25rem;
+  border:1px solid rgba(255,255,255,.05);overflow-x:auto}
+.ast-tree{background:var(--bg2);border-radius:var(--radius);padding:1.25rem;
+  border:1px solid rgba(255,255,255,.05);overflow:auto;max-height:500px}
+.ast-node{margin-left:1rem;position:relative}
+.ast-node::before{content:'';position:absolute;left:-.7rem;top:0;bottom:0;
+  width:1px;background:rgba(255,255,255,.06)}
+.ast-node-label{font-family:var(--mono);font-size:.7rem;padding:.15rem .4rem;
+  border-radius:3px;display:inline-flex;align-items:center;gap:.3rem;
+  margin:.15rem 0;cursor:default;transition:all .2s}
+.ast-node-label:hover{background:rgba(255,255,255,.05)}
+.ast-node-label .type{color:var(--text3);font-size:.6rem}
+
+/* ===== DIR TREE VIZ ===== */
+.dir-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem}
+.dir-step{background:var(--bg3);border-radius:var(--radius);padding:1.25rem;
+  border:1px solid rgba(255,255,255,.05)}
+.dir-step h4{font-family:var(--mono);font-size:.7rem;color:var(--cyan);
+  margin-bottom:.75rem;display:flex;align-items:center;gap:.4rem}
+.dir-step h4 .step-num{width:20px;height:20px;border-radius:50%;background:var(--cyan-dim);
+  display:flex;align-items:center;justify-content:center;font-size:.6rem}
+
+/* ===== PROJECT COMPARISON ===== */
+.projects-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5rem}
+.project-card{background:var(--bg3);border-radius:var(--radius);overflow:hidden;
+  border:1px solid rgba(255,255,255,.05);transition:all .3s}
+.project-card:hover{transform:translateY(-3px);box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.project-header{padding:1.25rem 1.25rem .75rem;border-bottom:1px solid rgba(255,255,255,.04)}
+.project-header h4{font-size:1rem;color:#fff;margin-bottom:.25rem}
+.project-header p{font-family:var(--mono);font-size:.7rem;color:var(--text3)}
+.project-body{padding:1.25rem}
+.project-stats{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:1rem}
+.stat{text-align:center}
+.stat-value{font-family:var(--mono);font-size:1.2rem;font-weight:700}
+.stat-label{font-size:.65rem;color:var(--text3);font-family:var(--mono)}
+.timeline-bar{height:8px;background:var(--bg);border-radius:4px;overflow:hidden;
+  margin:.4rem 0;display:flex}
+.timeline-bar .seg{height:100%;transition:width .5s}
+.project-flow{margin-top:1rem;font-family:var(--mono);font-size:.65rem;color:var(--text2);
+  line-height:1.8}
+
+/* ===== FILTER FUNNEL ===== */
+.funnel{display:flex;flex-direction:column;align-items:center;gap:0;position:relative}
+.funnel-stage{display:flex;align-items:center;gap:1rem;width:100%;
+  padding:.75rem 1.25rem;position:relative;transition:all .3s}
+.funnel-bar{height:40px;border-radius:var(--radius-sm);position:relative;
+  display:flex;align-items:center;padding:0 1rem;font-family:var(--mono);
+  font-size:.7rem;transition:all .5s;overflow:hidden}
+.funnel-bar::after{content:'';position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent 60%,rgba(255,255,255,.03))}
+.funnel-label{font-family:var(--mono);font-size:.65rem;color:var(--text3);
+  min-width:140px;text-align:right}
+.funnel-arrow{width:100%;height:20px;display:flex;justify-content:center;
+  align-items:center;color:var(--text3);font-size:.7rem}
+
+/* ===== PROMPT CARDS ===== */
+.prompt-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5rem}
+.prompt-card{background:var(--bg3);border-radius:var(--radius);overflow:hidden;
+  border:1px solid rgba(255,255,255,.05)}
+.prompt-card-header{padding:1rem 1.25rem;border-bottom:1px solid rgba(255,255,255,.04);
+  display:flex;align-items:center;gap:.75rem}
+.prompt-card-header .prompt-icon{width:32px;height:32px;border-radius:8px;
+  display:flex;align-items:center;justify-content:center;font-size:.9rem}
+.prompt-card-header h4{font-size:.85rem;color:#fff}
+.prompt-card-body{padding:1.25rem}
+.prompt-section{margin-bottom:.75rem}
+.prompt-section-label{font-family:var(--mono);font-size:.6rem;color:var(--text3);
+  letter-spacing:1px;text-transform:uppercase;margin-bottom:.3rem}
+.prompt-tag{display:inline-block;font-family:var(--mono);font-size:.65rem;
+  padding:.2rem .4rem;background:rgba(255,255,255,.03);border-radius:3px;
+  margin:.15rem .1rem;color:var(--text2);border:1px solid rgba(255,255,255,.05)}
+
+/* ===== DATA MODELS ===== */
+.model-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:1.5rem}
+.model-card{background:var(--bg3);border-radius:var(--radius);
+  border:1px solid rgba(255,255,255,.05);overflow:hidden}
+.model-card-header{padding:1rem 1.25rem;display:flex;align-items:center;
+  justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.04)}
+.model-card-header h4{font-family:var(--mono);font-size:.85rem;color:#fff}
+.model-fields{padding:.5rem 0}
+.model-field{display:flex;align-items:center;padding:.35rem 1.25rem;
+  font-family:var(--mono);font-size:.7rem;gap:.75rem;
+  transition:background .2s}
+.model-field:hover{background:rgba(255,255,255,.02)}
+.model-field .field-name{color:var(--cyan);min-width:120px}
+.model-field .field-type{color:var(--amber);min-width:130px;font-size:.65rem}
+.model-field .field-default{color:var(--text3);font-size:.65rem}
+.model-relations{padding:.75rem 1.25rem;border-top:1px solid rgba(255,255,255,.04);
+  display:flex;flex-wrap:wrap;gap:.4rem}
+
+/* ===== ERROR HANDLING ===== */
+.error-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.75rem}
+.error-item{background:var(--bg3);border-radius:var(--radius-sm);padding:.75rem;
+  border-left:2px solid;font-family:var(--mono);font-size:.7rem}
+.error-item .code{font-weight:700;margin-bottom:.25rem}
+.error-item .desc{color:var(--text2);font-size:.65rem}
+
+/* ===== REAL EXAMPLE: psf/requests ===== */
+.real-header{display:flex;align-items:center;gap:1.25rem;padding:1.25rem 1.5rem;
+  background:var(--bg3);border:1px solid rgba(255,255,255,.05);border-radius:var(--radius);margin-bottom:2rem}
+.real-header .rh-icon{width:44px;height:44px;border-radius:10px;
+  background:linear-gradient(135deg,#3572A5,#1a3a5c);display:flex;align-items:center;
+  justify-content:center;font-weight:700;color:#fff;flex-shrink:0;font-size:1rem}
+.real-header h3{font-size:1rem;color:#fff}
+.real-header p{font-size:.75rem;color:var(--text3);font-family:var(--mono)}
+.real-header .rh-stats{margin-left:auto;display:flex;gap:1.5rem}
+.real-header .rh-stat{text-align:center}
+.real-header .rh-stat .v{font-family:var(--mono);font-size:1rem;font-weight:700;color:var(--cyan)}
+.real-header .rh-stat .l{font-family:var(--mono);font-size:.5rem;color:var(--text3);text-transform:uppercase;letter-spacing:1px}
+
+/* Call tree */
+.call-tree{background:var(--bg2);border:1px solid rgba(255,255,255,.05);
+  border-radius:var(--radius);padding:2rem 2.5rem;overflow-x:auto}
+.ct-level{padding-left:2rem;border-left:1px solid rgba(255,255,255,.08);margin-left:.6rem}
+.ct-node{display:flex;align-items:center;gap:.5rem;padding:.3rem 0;position:relative}
+.ct-node::before{content:'';position:absolute;left:-2rem;top:50%;width:1.5rem;height:1px;
+  background:rgba(255,255,255,.08)}
+.ct-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;border:2px solid}
+.ct-label{font-family:var(--mono);font-size:.75rem;color:var(--text)}
+.ct-file{font-family:var(--mono);font-size:.6rem;color:var(--text3);margin-left:.25rem}
+.ct-desc{font-size:.6rem;color:var(--text3);font-style:italic;margin-left:.5rem}
+.ct-root{padding-left:0;border-left:none;margin-left:0}
+.ct-root>.ct-node::before{display:none}
+.ct-root>.ct-node{padding:.5rem 0}
+.ct-root>.ct-node .ct-label{font-size:.9rem;font-weight:600}
+.ct-root>.ct-node .ct-dot{width:14px;height:14px}
+
+/* Processing steps (simplified) */
+.real-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-top:2rem}
+.real-step{background:var(--bg3);border-radius:var(--radius);padding:1.25rem;border-top:2px solid}
+.real-step h4{font-family:var(--mono);font-size:.7rem;margin-bottom:.5rem}
+.real-step p{font-family:var(--mono);font-size:.6rem;color:var(--text2);line-height:1.6}
+
+/* Module legend */
+.mod-legend{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;padding:1rem 1.5rem;
+  background:var(--bg3);border:1px solid rgba(255,255,255,.05);border-radius:var(--radius);
+  margin-bottom:1.5rem}
+.mod-legend-item{display:flex;align-items:center;gap:.4rem;font-family:var(--mono);font-size:.65rem;color:var(--text2)}
+.mod-legend-item .ml-dot{width:8px;height:8px;border-radius:50%}
+
+/* Bar charts */
+.bar-chart{display:flex;flex-direction:column;gap:.3rem}
+.bar-row{display:flex;align-items:center;gap:.5rem;font-family:var(--mono);font-size:.6rem}
+.bar-row .bar-label{min-width:90px;color:var(--text2);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-row .bar-track{flex:1;height:16px;background:rgba(255,255,255,.02);border-radius:3px;overflow:hidden;display:flex;gap:1px}
+.bar-row .bar-seg{height:100%;border-radius:2px;min-width:2px}
+.bar-row .bar-val{min-width:20px;color:var(--text3);font-size:.55rem}
+
+/* Dependency arrows */
+.dep-grid{display:grid;grid-template-columns:100px 1fr;gap:.75rem;align-items:start}
+.dep-from{font-family:var(--mono);font-size:.65rem;padding:.35rem .6rem;border-radius:4px;
+  text-align:right;white-space:nowrap}
+.dep-arrows{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;padding:.2rem 0}
+.dep-to{font-family:var(--mono);font-size:.55rem;padding:.2rem .4rem;border-radius:3px;
+  background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);color:var(--text2)}
+.dep-arrow-icon{color:var(--text3);font-size:.6rem}
+
+@media(max-width:900px){
+  .real-steps{grid-template-columns:1fr 1fr}
+  .real-header{flex-direction:column;text-align:center}
+  .real-header .rh-stats{margin-left:0}
+  .call-tree{padding:1.5rem 1rem}
+}
+
+/* ===== RESPONSIVE ===== */
+@media(max-width:900px){
+  .ast-layout,.strategy-display,.graph-info{grid-template-columns:1fr}
+  .projects-grid,.prompt-cards,.dir-steps{grid-template-columns:1fr}
+  .model-cards{grid-template-columns:1fr}
+  nav .nav-links{display:none}
+  .section-title{font-size:1.8rem}
+  .hero h1{font-size:2rem}
+}
+
+/* Animations */
+@keyframes slideIn{from{opacity:0;transform:translateX(-20px)}to{opacity:1;transform:translateX(0)}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.animate-in{animation:fadeIn .6s forwards}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="logo">REPO SUMMARIZER</div>
+  <div class="nav-links">
+    <a href="#overview">Overview</a>
+    <a href="#pipeline">Pipeline</a>
+    <a href="#callgraph">Call Graph</a>
+    <a href="#chunking">Chunking</a>
+    <a href="#strategy">Strategy</a>
+    <a href="#ast">AST Parser</a>
+    <a href="#dirtree">Dir Tree</a>
+    <a href="#projects">Projects</a>
+    <a href="#realexample">psf/requests</a>
+    <a href="#filters">Filters</a>
+    <a href="#prompts">Prompts</a>
+    <a href="#models">Models</a>
+  </div>
+</nav>
+
+<main>
+
+<!-- ===== HERO ===== -->
+<section class="hero" id="overview">
+  <div class="hero-badge"><span class="dot"></span> FastAPI + Nebius AI Studio</div>
+  <h1>Repository<br><em>Summarizer</em></h1>
+  <p>A three-stage pipeline that downloads any GitHub repository, performs deep static code analysis across multiple languages, and generates structured summaries using LLM-powered intelligence.</p>
+  <div class="hero-stack">
+    <span class="tag tag-cyan">Python</span>
+    <span class="tag tag-amber">FastAPI</span>
+    <span class="tag tag-magenta">Qwen3-235B</span>
+    <span class="tag tag-green">Pydantic</span>
+    <span class="tag tag-blue">OpenAI SDK</span>
+    <span class="tag tag-red">httpx</span>
+  </div>
+</section>
+
+<!-- ===== ARCHITECTURE PIPELINE ===== -->
+<section id="pipeline">
+  <div class="section-label">Architecture</div>
+  <div class="section-title">Request <em>Pipeline</em></div>
+  <div class="section-desc">Every request flows through a deterministic pipeline: parse, download, extract, analyze, enrich, summarize. The system decides between single-pass and map-reduce strategies based on estimated token count.</div>
+  <div class="pipeline-container">
+    <div class="pipeline">
+      <div class="pipe-node"><div class="pipe-box active"><div class="pipe-icon">POST</div><div class="pipe-label">/summarize</div><div class="pipe-file">main.py:88</div></div></div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node"><div class="pipe-box"><div class="pipe-icon">URL</div><div class="pipe-label">Parse URL</div><div class="pipe-file">github_client.py:14</div></div></div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node"><div class="pipe-box"><div class="pipe-icon">ZIP</div><div class="pipe-label">Download</div><div class="pipe-file">github_client.py:21</div></div></div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node"><div class="pipe-box"><div class="pipe-icon">TXT</div><div class="pipe-label">Extract</div><div class="pipe-file">github_client.py:33</div></div></div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node"><div class="pipe-box"><div class="pipe-icon">AST</div><div class="pipe-label">Analyze</div><div class="pipe-file">code_analyzer/</div></div></div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node">
+        <div class="pipe-branch">
+          <div class="pipe-box branch"><div class="pipe-label">Call Graph</div></div>
+          <div class="pipe-box branch"><div class="pipe-label">Dir Tree</div></div>
+          <div class="pipe-box branch"><div class="pipe-label">README</div></div>
+          <div class="pipe-box branch"><div class="pipe-label">Configs</div></div>
+        </div>
+      </div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node"><div class="pipe-box decision"><div class="pipe-icon">?</div><div class="pipe-label">Size Check</div><div class="pipe-file">summarizer.py:122</div></div></div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node"><div class="pipe-box"><div class="pipe-icon">AI</div><div class="pipe-label">LLM Call</div><div class="pipe-file">client.py:39</div></div></div>
+      <div class="pipe-node"><div class="pipe-arrow"></div></div>
+      <div class="pipe-node"><div class="pipe-box active"><div class="pipe-icon">JSON</div><div class="pipe-label">Response</div><div class="pipe-file">RepoSummary</div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== CALL GRAPH ALGORITHM ===== -->
+<section id="callgraph">
+  <div class="section-label">Algorithm 01</div>
+  <div class="section-title">Call Graph <em>Builder</em></div>
+  <div class="section-desc">The call graph maps cross-file function call relationships. Two passes: first registers all defined functions with qualified keys, then resolves call references into directed edges.</div>
+
+  <div class="graph-container">
+    <canvas class="graph-canvas" id="callGraphCanvas"></canvas>
+    <div class="graph-legend">
+      <span><span class="dot" style="background:var(--cyan)"></span> app.py</span>
+      <span><span class="dot" style="background:var(--amber)"></span> utils.py</span>
+      <span><span class="dot" style="background:var(--magenta)"></span> db.py</span>
+    </div>
+  </div>
+
+  <div class="graph-info">
+    <div class="graph-step">
+      <h4>Pass 1: Register Functions</h4>
+      <p>Walk all files, collect every function and class method. Map each name to a qualified key like <code style="color:var(--cyan)">filepath:name</code>. Handles name collisions (e.g. two files both defining <code style="color:var(--amber)">parse()</code>).</p>
+    </div>
+    <div class="graph-step">
+      <h4>Pass 2: Resolve Calls</h4>
+      <p>For each function's <code style="color:var(--cyan)">calls</code> list (populated by AST/regex), look up matching qualified keys. Add directed edges. Skip self-calls and duplicates.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===== CHUNKING ALGORITHM ===== -->
+<section id="chunking">
+  <div class="section-label">Algorithm 02</div>
+  <div class="section-title">Greedy <em>Bin-Packing</em></div>
+  <div class="section-desc">When a repo exceeds the context window, files are packed into chunks using a greedy first-fit algorithm. Each chunk carries its own slice of the call graph. Oversized files get truncated to max 20 functions/classes.</div>
+
+  <div class="card card-glow">
+    <div class="chunk-viz">
+      <div class="chunk-controls">
+        <button class="chunk-btn active" onclick="resetChunking()">Reset</button>
+        <button class="chunk-btn" onclick="stepChunking()">Step</button>
+        <button class="chunk-btn" onclick="autoChunking()">Auto-Play</button>
+        <span style="font-family:var(--mono);font-size:.7rem;color:var(--text3);margin-left:auto" id="chunkStatus">Budget: 63,429 tokens per chunk</span>
+      </div>
+      <div class="chunk-area" id="chunkArea">
+        <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);margin-bottom:.75rem">FILES TO PACK</div>
+        <div class="chunk-files" id="chunkFiles"></div>
+        <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);margin:.75rem 0 .5rem">CHUNKS</div>
+        <div class="chunk-buckets" id="chunkBuckets"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== STRATEGY COMPARISON ===== -->
+<section id="strategy">
+  <div class="section-label">Algorithm 03</div>
+  <div class="section-title">Single-Pass vs <em>Map-Reduce</em></div>
+  <div class="section-desc">The system dynamically selects its summarization strategy based on estimated token count. Drag the slider to see how different repo sizes trigger different paths.</div>
+
+  <div class="card card-glow">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem">
+      <span style="font-family:var(--mono);font-size:.7rem;color:var(--text3)">ESTIMATED TOKENS</span>
+      <span style="font-family:var(--mono);font-size:1rem;font-weight:700" id="tokenDisplay">32,000</span>
+    </div>
+    <div class="strategy-slider">
+      <input type="range" min="5000" max="300000" value="32000" id="strategySlider" oninput="updateStrategy(this.value)">
+    </div>
+    <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:.6rem;color:var(--text3)">
+      <span>5K tokens</span>
+      <span style="color:var(--amber)">64K threshold</span>
+      <span>300K tokens</span>
+    </div>
+
+    <div class="strategy-display">
+      <div class="strategy-card active" id="singlePassCard" style="background:var(--bg3)">
+        <h4 style="color:var(--green)">SINGLE-PASS</h4>
+        <div class="flow">
+          <div class="flow-step"><span class="icon" style="background:var(--green-dim);color:var(--green)">1</span> Format all data into one prompt</div>
+          <div class="flow-step"><span class="icon" style="background:var(--green-dim);color:var(--green)">2</span> Single LLM call (Qwen3-235B)</div>
+          <div class="flow-step"><span class="icon" style="background:var(--green-dim);color:var(--green)">3</span> Parse RepoSummary JSON</div>
+        </div>
+        <div style="margin-top:1rem;font-family:var(--mono);font-size:.7rem">
+          <div style="color:var(--text3)">LLM Calls: <span style="color:var(--green)">1</span></div>
+          <div style="color:var(--text3)">Latency: <span style="color:var(--green)" id="singleLatency">~8s</span></div>
+        </div>
+      </div>
+      <div class="strategy-card inactive" id="mapReduceCard" style="background:var(--bg3)">
+        <h4 style="color:var(--amber)">MAP-REDUCE</h4>
+        <div class="flow">
+          <div class="flow-step"><span class="icon" style="background:var(--amber-dim);color:var(--amber)">1</span> Split into N chunks</div>
+          <div class="flow-step"><span class="icon" style="background:var(--amber-dim);color:var(--amber)">2</span> Parallel LLM calls (max 5)</div>
+          <div class="flow-step"><span class="icon" style="background:var(--amber-dim);color:var(--amber)">3</span> Collect partial summaries</div>
+          <div class="flow-step"><span class="icon" style="background:var(--amber-dim);color:var(--amber)">4</span> Merge LLM call (reduce)</div>
+        </div>
+        <div style="margin-top:1rem;font-family:var(--mono);font-size:.7rem">
+          <div style="color:var(--text3)">LLM Calls: <span style="color:var(--amber)" id="mrCalls">-</span></div>
+          <div style="color:var(--text3)">Chunks: <span style="color:var(--amber)" id="mrChunks">-</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== AST PARSER ===== -->
+<section id="ast">
+  <div class="section-label">Algorithm 04</div>
+  <div class="section-title">Python AST <em>Parser</em></div>
+  <div class="section-desc">The Python parser uses the built-in <code style="color:var(--cyan)">ast</code> module for full-accuracy extraction. It walks the syntax tree to collect imports, functions, classes, methods, properties, docstrings, and call relationships.</div>
+
+  <div class="ast-layout">
+    <div>
+      <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);margin-bottom:.5rem">SOURCE CODE</div>
+      <div class="code-block">
+<span class="kw">import</span> <span class="param">os</span>
+<span class="kw">from</span> <span class="param">utils</span> <span class="kw">import</span> <span class="fn">helper</span>
+
+<span class="kw">class</span> <span class="cls">DataProcessor</span><span class="op">:</span>
+    <span class="kw">def</span> <span class="fn">__init__</span><span class="op">(</span><span class="self">self</span><span class="op">,</span> <span class="param">config</span><span class="op">):</span>
+        <span class="self">self</span><span class="op">.</span><span class="param">config</span> <span class="op">=</span> <span class="param">config</span>
+
+    <span class="kw">def</span> <span class="fn">process</span><span class="op">(</span><span class="self">self</span><span class="op">):</span>
+        <span class="param">result</span> <span class="op">=</span> <span class="fn">helper</span><span class="op">(</span><span class="self">self</span><span class="op">.</span><span class="param">config</span><span class="op">)</span>
+        <span class="kw">return</span> <span class="param">result</span>
+
+<span class="kw">def</span> <span class="fn">main</span><span class="op">():</span>
+    <span class="param">dp</span> <span class="op">=</span> <span class="cls">DataProcessor</span><span class="op">({})</span>
+    <span class="param">dp</span><span class="op">.</span><span class="fn">process</span><span class="op">()</span>
+      </div>
+      <div style="margin-top:1rem">
+        <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);margin-bottom:.5rem">EXTRACTION METHODS</div>
+        <div style="display:flex;flex-wrap:wrap;gap:.4rem">
+          <span class="tag tag-cyan">ast.parse()</span>
+          <span class="tag tag-amber">ast.iter_child_nodes()</span>
+          <span class="tag tag-magenta">ast.walk()</span>
+          <span class="tag tag-green">ast.get_docstring()</span>
+          <span class="tag tag-red">ast.unparse()</span>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);margin-bottom:.5rem">EXTRACTED METADATA</div>
+      <div class="ast-tree" id="astTree">
+        <div class="ast-node-label" style="color:var(--text)">FileAnalysis <span class="type">path="example.py"</span></div>
+        <div class="ast-node">
+          <div class="ast-node-label" style="color:var(--magenta)">imports <span class="type">list[str]</span></div>
+          <div class="ast-node">
+            <div class="ast-node-label" style="color:var(--green)">"os"</div>
+            <div class="ast-node-label" style="color:var(--green)">"utils.helper"</div>
+          </div>
+        </div>
+        <div class="ast-node">
+          <div class="ast-node-label" style="color:var(--magenta)">classes <span class="type">list[ClassInfo]</span></div>
+          <div class="ast-node">
+            <div class="ast-node-label" style="color:var(--amber)">DataProcessor <span class="type">ClassInfo</span></div>
+            <div class="ast-node">
+              <div class="ast-node-label" style="color:var(--text2)">bases: <span style="color:var(--text3)">[]</span></div>
+              <div class="ast-node-label" style="color:var(--cyan)">properties:</div>
+              <div class="ast-node">
+                <div class="ast-node-label" style="color:var(--green)">config <span class="type">PropertyInfo</span></div>
+              </div>
+              <div class="ast-node-label" style="color:var(--cyan)">methods:</div>
+              <div class="ast-node">
+                <div class="ast-node-label" style="color:var(--green)">__init__ <span class="type">calls: []</span></div>
+                <div class="ast-node-label" style="color:var(--green)">process <span class="type">calls: ["helper"]</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ast-node">
+          <div class="ast-node-label" style="color:var(--magenta)">functions <span class="type">list[FunctionInfo]</span></div>
+          <div class="ast-node">
+            <div class="ast-node-label" style="color:var(--amber)">main <span class="type">line 12</span></div>
+            <div class="ast-node">
+              <div class="ast-node-label" style="color:var(--text2)">calls: <span style="color:var(--green)">["DataProcessor", "process"]</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== DIRECTORY TREE BUILDER ===== -->
+<section id="dirtree">
+  <div class="section-label">Algorithm 05</div>
+  <div class="section-title">Directory Tree <em>Builder</em></div>
+  <div class="section-desc">Converts flat file paths into a nested dict, then renders an indented ASCII tree. Directories sort first, then files. Skippable paths are filtered out before insertion.</div>
+
+  <div class="dir-steps">
+    <div class="dir-step">
+      <h4><span class="step-num">1</span> INPUT: Flat Paths</h4>
+      <div class="code-block" style="font-size:.65rem">
+src/main.py
+src/utils/helpers.py
+src/utils/format.py
+tests/test_main.py
+tests/test_utils.py
+config.py
+README.md
+      </div>
+    </div>
+    <div class="dir-step">
+      <h4><span class="step-num">2</span> BUILD: Nested Dict</h4>
+      <div class="code-block" style="font-size:.65rem">
+<span class="op">{</span>
+  <span class="str">"src"</span><span class="op">: {</span>
+    <span class="str">"main.py"</span><span class="op">: {},</span>
+    <span class="str">"utils"</span><span class="op">: {</span>
+      <span class="str">"helpers.py"</span><span class="op">: {},</span>
+      <span class="str">"format.py"</span><span class="op">: {}</span>
+    <span class="op">}</span>
+  <span class="op">},</span>
+  <span class="str">"tests"</span><span class="op">: { ... },</span>
+  <span class="str">"config.py"</span><span class="op">: {},</span>
+  <span class="str">"README.md"</span><span class="op">: {}</span>
+<span class="op">}</span>
+      </div>
+    </div>
+    <div class="dir-step">
+      <h4><span class="step-num">3</span> OUTPUT: ASCII Tree</h4>
+      <div class="code-block" style="font-size:.65rem">
+<span class="fn">src/</span>
+  <span class="fn">utils/</span>
+    <span class="str">format.py</span>
+    <span class="str">helpers.py</span>
+  <span class="str">main.py</span>
+<span class="fn">tests/</span>
+  <span class="str">test_main.py</span>
+  <span class="str">test_utils.py</span>
+<span class="str">config.py</span>
+<span class="str">README.md</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== PROJECT COMPARISON ===== -->
+<section id="projects">
+  <div class="section-label">Scenarios</div>
+  <div class="section-title">Three Repository <em>Profiles</em></div>
+  <div class="section-desc">The system adapts its behavior based on repository size and complexity. Here's how it handles three fundamentally different projects.</div>
+
+  <div class="projects-grid">
+    <!-- Small project -->
+    <div class="project-card">
+      <div class="project-header" style="border-left:3px solid var(--green)">
+        <h4>Flask App</h4>
+        <p>Small Python &middot; ~20 files</p>
+      </div>
+      <div class="project-body">
+        <div class="project-stats">
+          <div class="stat"><div class="stat-value" style="color:var(--green)">~8K</div><div class="stat-label">TOKENS</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--green)">1</div><div class="stat-label">LLM CALLS</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--green)">AST</div><div class="stat-label">PARSER</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--green)">~15</div><div class="stat-label">GRAPH EDGES</div></div>
+        </div>
+        <div style="font-family:var(--mono);font-size:.6rem;color:var(--text3);margin-bottom:.25rem">PROCESSING TIMELINE</div>
+        <div class="timeline-bar">
+          <div class="seg" style="width:5%;background:var(--cyan)" title="Download"></div>
+          <div class="seg" style="width:3%;background:var(--blue)" title="Extract"></div>
+          <div class="seg" style="width:12%;background:var(--magenta)" title="Analyze"></div>
+          <div class="seg" style="width:80%;background:var(--green)" title="LLM"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:.5rem;color:var(--text3)">
+          <span>DL</span><span>Extract</span><span>Analyze</span><span>Single-Pass LLM</span>
+        </div>
+        <div class="project-flow">
+          <span class="tag tag-green" style="font-size:.55rem">SINGLE-PASS</span><br>
+          All analysis fits in one prompt. Python AST provides full accuracy. Small call graph, fast processing.
+        </div>
+      </div>
+    </div>
+
+    <!-- Medium project -->
+    <div class="project-card">
+      <div class="project-header" style="border-left:3px solid var(--amber)">
+        <h4>React App</h4>
+        <p>Medium JS/TS &middot; ~150 files</p>
+      </div>
+      <div class="project-body">
+        <div class="project-stats">
+          <div class="stat"><div class="stat-value" style="color:var(--amber)">~45K</div><div class="stat-label">TOKENS</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--amber)">1</div><div class="stat-label">LLM CALLS</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--amber)">Regex</div><div class="stat-label">PARSER</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--amber)">~80</div><div class="stat-label">GRAPH EDGES</div></div>
+        </div>
+        <div style="font-family:var(--mono);font-size:.6rem;color:var(--text3);margin-bottom:.25rem">PROCESSING TIMELINE</div>
+        <div class="timeline-bar">
+          <div class="seg" style="width:8%;background:var(--cyan)" title="Download"></div>
+          <div class="seg" style="width:5%;background:var(--blue)" title="Extract"></div>
+          <div class="seg" style="width:15%;background:var(--magenta)" title="Analyze"></div>
+          <div class="seg" style="width:72%;background:var(--amber)" title="LLM"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:.5rem;color:var(--text3)">
+          <span>DL</span><span>Extract</span><span>Analyze</span><span>Single-Pass LLM (tight fit)</span>
+        </div>
+        <div class="project-flow">
+          <span class="tag tag-amber" style="font-size:.55rem">SINGLE-PASS (EDGE)</span><br>
+          Regex parsing for JS/TS files. Larger node_modules filtered out. Barely fits 64K context window.
+        </div>
+      </div>
+    </div>
+
+    <!-- Large project -->
+    <div class="project-card">
+      <div class="project-header" style="border-left:3px solid var(--red)">
+        <h4>Kubernetes</h4>
+        <p>Large Multi-lang &middot; ~5000 files</p>
+      </div>
+      <div class="project-body">
+        <div class="project-stats">
+          <div class="stat"><div class="stat-value" style="color:var(--red)">~300K</div><div class="stat-label">TOKENS</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--red)">6+</div><div class="stat-label">LLM CALLS</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--red)">Mixed</div><div class="stat-label">PARSERS</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--red)">500+</div><div class="stat-label">GRAPH EDGES</div></div>
+        </div>
+        <div style="font-family:var(--mono);font-size:.6rem;color:var(--text3);margin-bottom:.25rem">PROCESSING TIMELINE</div>
+        <div class="timeline-bar">
+          <div class="seg" style="width:15%;background:var(--cyan)" title="Download"></div>
+          <div class="seg" style="width:8%;background:var(--blue)" title="Extract"></div>
+          <div class="seg" style="width:20%;background:var(--magenta)" title="Analyze"></div>
+          <div class="seg" style="width:42%;background:var(--amber)" title="Map"></div>
+          <div class="seg" style="width:15%;background:var(--red)" title="Reduce"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:.5rem;color:var(--text3)">
+          <span>DL</span><span>Ext</span><span>Analyze</span><span>Map (5 parallel)</span><span>Reduce</span>
+        </div>
+        <div class="project-flow">
+          <span class="tag tag-red" style="font-size:.55rem">MAP-REDUCE</span><br>
+          Mixed Go/Rust/Python parsers. Massive file filtering. 5+ chunks processed in parallel, then merged.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== REAL EXAMPLE: psf/requests ===== -->
+<section id="realexample">
+  <div class="section-label">Real Example &mdash; Data from debug_analysis.py</div>
+  <div class="section-title"><em>psf/requests</em> — Live Analysis</div>
+  <div class="section-desc">This is <strong>real data</strong> produced by running the analysis pipeline on <code style="color:var(--cyan)">psf/requests</code>. Numbers below come directly from <code style="color:var(--cyan)">psf_requests_analysis_trimmed.json</code> &mdash; the exact output of <code style="color:var(--cyan)">analyze_repo()</code>, <code style="color:var(--cyan)">build_call_graph()</code>, and <code style="color:var(--cyan)">build_directory_tree()</code>.</div>
+
+  <!-- Repo header with REAL stats -->
+  <div class="real-header">
+    <div class="rh-icon">Rq</div>
+    <div>
+      <h3>psf/requests</h3>
+      <p>Python HTTP library &middot; 121 files extracted &middot; 120 analyzed &middot; Map-Reduce strategy (~94K tokens)</p>
+    </div>
+    <div class="rh-stats">
+      <div class="rh-stat"><div class="v">120</div><div class="l">Analyzed</div></div>
+      <div class="rh-stat"><div class="v">164</div><div class="l">Functions</div></div>
+      <div class="rh-stat"><div class="v">72</div><div class="l">Classes</div></div>
+      <div class="rh-stat"><div class="v" style="color:var(--amber)">1,522</div><div class="l">Call Edges</div></div>
+      <div class="rh-stat"><div class="v">~94K</div><div class="l">Tokens</div></div>
+      <div class="rh-stat"><div class="v" style="color:var(--red)">2</div><div class="l">Chunks</div></div>
+    </div>
+  </div>
+
+  <!-- Module color legend -->
+  <div class="mod-legend">
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#ff5252"></span>api.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#448aff"></span>sessions.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#00e676"></span>models.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#e040fb"></span>adapters.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#ffc400"></span>auth.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#ff9100"></span>cookies.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#78909c"></span>utils.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#26a69a"></span>hooks.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#b39ddb"></span>structures.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#ef5350"></span>exceptions.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#5c6bc0"></span>__init__.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#80cbc4"></span>_internal_utils.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#90a4ae"></span>help.py</div>
+    <div class="mod-legend-item"><span class="ml-dot" style="background:#bdbdbd"></span>status_codes.py</div>
+  </div>
+
+  <!-- GRAPHS OF WHAT THE LLM RECEIVES -->
+  <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);letter-spacing:2px;text-transform:uppercase;margin-bottom:.75rem">
+    What analyze_repo() extracts &mdash; real data from src/requests/
+  </div>
+
+  <!-- GRAPH 1: Functions + Classes per file (bar chart) — REAL DATA -->
+  <div class="card card-glow" style="margin-bottom:1.5rem">
+    <div style="font-family:var(--mono);font-size:.65rem;color:var(--cyan);margin-bottom:1rem;display:flex;align-items:center;gap:.5rem">
+      <span class="tag tag-cyan">1</span> &lt;file_analysis&gt; &mdash; functions, methods, classes &amp; imports per file (real counts)
+    </div>
+    <div style="display:flex;gap:1.5rem;margin-bottom:.75rem;font-family:var(--mono);font-size:.55rem">
+      <span style="display:flex;align-items:center;gap:.3rem"><span style="width:10px;height:10px;border-radius:2px;background:#448aff"></span> fn + methods</span>
+      <span style="display:flex;align-items:center;gap:.3rem"><span style="width:10px;height:10px;border-radius:2px;background:#e040fb"></span> classes</span>
+      <span style="display:flex;align-items:center;gap:.3rem"><span style="width:10px;height:10px;border-radius:2px;background:#ffc400"></span> imports</span>
+    </div>
+    <div class="bar-chart">
+      <!-- models.py: 0fn+43methods=43, 5cls, 51imp — biggest -->
+      <div class="bar-row">
+        <span class="bar-label">models.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:43%;background:#448aff" title="43 methods"></span>
+          <span class="bar-seg" style="width:5%;background:#e040fb" title="5 classes"></span>
+          <span class="bar-seg" style="width:51%;background:rgba(255,196,0,.4)" title="51 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">43m</span>
+        <span class="bar-val" style="color:#e040fb">5cls</span>
+        <span class="bar-val" style="color:#ffc400">51imp</span>
+      </div>
+      <!-- cookies.py: 8fn+41methods=49, 4cls, 9imp -->
+      <div class="bar-row">
+        <span class="bar-label">cookies.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:49%;background:#448aff" title="8fn + 41 methods"></span>
+          <span class="bar-seg" style="width:4%;background:#e040fb" title="4 classes"></span>
+          <span class="bar-seg" style="width:9%;background:rgba(255,196,0,.4)" title="9 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">49m</span>
+        <span class="bar-val" style="color:#e040fb">4cls</span>
+        <span class="bar-val" style="color:#ffc400">9imp</span>
+      </div>
+      <!-- __init__.py: 2fn, 0cls, 42imp -->
+      <div class="bar-row">
+        <span class="bar-label">__init__.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:2%;background:#448aff" title="2 functions"></span>
+          <span class="bar-seg" style="width:0%;background:#e040fb"></span>
+          <span class="bar-seg" style="width:42%;background:rgba(255,196,0,.4)" title="42 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">2fn</span>
+        <span class="bar-val" style="color:#e040fb">0cls</span>
+        <span class="bar-val" style="color:#ffc400">42imp</span>
+      </div>
+      <!-- adapters.py: 1fn+18methods=19, 2cls, 44imp -->
+      <div class="bar-row">
+        <span class="bar-label">adapters.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:19%;background:#448aff" title="1fn + 18 methods"></span>
+          <span class="bar-seg" style="width:2%;background:#e040fb" title="2 classes"></span>
+          <span class="bar-seg" style="width:44%;background:rgba(255,196,0,.4)" title="44 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">19m</span>
+        <span class="bar-val" style="color:#e040fb">2cls</span>
+        <span class="bar-val" style="color:#ffc400">44imp</span>
+      </div>
+      <!-- utils.py: 40fn, 0cls, 41imp -->
+      <div class="bar-row">
+        <span class="bar-label">utils.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:40%;background:#448aff" title="40 functions"></span>
+          <span class="bar-seg" style="width:0%;background:#e040fb"></span>
+          <span class="bar-seg" style="width:41%;background:rgba(255,196,0,.4)" title="41 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">40fn</span>
+        <span class="bar-val" style="color:#e040fb">0cls</span>
+        <span class="bar-val" style="color:#ffc400">41imp</span>
+      </div>
+      <!-- sessions.py: 3fn+25methods=28, 2cls, 38imp -->
+      <div class="bar-row">
+        <span class="bar-label">sessions.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:28%;background:#448aff" title="3fn + 25 methods"></span>
+          <span class="bar-seg" style="width:2%;background:#e040fb" title="2 classes"></span>
+          <span class="bar-seg" style="width:38%;background:rgba(255,196,0,.4)" title="38 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">28m</span>
+        <span class="bar-val" style="color:#e040fb">2cls</span>
+        <span class="bar-val" style="color:#ffc400">38imp</span>
+      </div>
+      <!-- exceptions.py: 0fn+3methods=3, 25cls!, 2imp -->
+      <div class="bar-row">
+        <span class="bar-label">exceptions.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:3%;background:#448aff" title="3 methods"></span>
+          <span class="bar-seg" style="width:25%;background:#e040fb" title="25 classes"></span>
+          <span class="bar-seg" style="width:2%;background:rgba(255,196,0,.4)" title="2 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">3m</span>
+        <span class="bar-val" style="color:#e040fb;font-weight:600">25cls</span>
+        <span class="bar-val" style="color:#ffc400">2imp</span>
+      </div>
+      <!-- auth.py: 1fn+14methods=15, 4cls, 13imp -->
+      <div class="bar-row">
+        <span class="bar-label">auth.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:15%;background:#448aff" title="1fn + 14 methods"></span>
+          <span class="bar-seg" style="width:4%;background:#e040fb" title="4 classes"></span>
+          <span class="bar-seg" style="width:13%;background:rgba(255,196,0,.4)" title="13 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">15m</span>
+        <span class="bar-val" style="color:#e040fb">4cls</span>
+        <span class="bar-val" style="color:#ffc400">13imp</span>
+      </div>
+      <!-- structures.py: 0fn+14methods=14, 2cls, 3imp -->
+      <div class="bar-row">
+        <span class="bar-label">structures.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:14%;background:#448aff" title="14 methods"></span>
+          <span class="bar-seg" style="width:2%;background:#e040fb" title="2 classes"></span>
+          <span class="bar-seg" style="width:3%;background:rgba(255,196,0,.4)" title="3 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">14m</span>
+        <span class="bar-val" style="color:#e040fb">2cls</span>
+        <span class="bar-val" style="color:#ffc400">3imp</span>
+      </div>
+      <!-- api.py: 8fn, 0cls, 1imp -->
+      <div class="bar-row">
+        <span class="bar-label">api.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:8%;background:#448aff" title="8 functions"></span>
+          <span class="bar-seg" style="width:0%;background:#e040fb"></span>
+          <span class="bar-seg" style="width:1%;background:rgba(255,196,0,.4)" title="1 import"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">8fn</span>
+        <span class="bar-val" style="color:#e040fb">0cls</span>
+        <span class="bar-val" style="color:#ffc400">1imp</span>
+      </div>
+      <!-- help.py: 3fn, 0cls, 7imp -->
+      <div class="bar-row">
+        <span class="bar-label">help.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:3%;background:#448aff" title="3 functions"></span>
+          <span class="bar-seg" style="width:0%;background:#e040fb"></span>
+          <span class="bar-seg" style="width:7%;background:rgba(255,196,0,.4)" title="7 imports"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">3fn</span>
+        <span class="bar-val" style="color:#e040fb">0cls</span>
+        <span class="bar-val" style="color:#ffc400">7imp</span>
+      </div>
+      <!-- hooks.py: 2fn, 0cls, 0imp -->
+      <div class="bar-row">
+        <span class="bar-label">hooks.py</span>
+        <span class="bar-track">
+          <span class="bar-seg" style="width:2%;background:#448aff" title="2 functions"></span>
+          <span class="bar-seg" style="width:0%;background:#e040fb"></span>
+          <span class="bar-seg" style="width:0%;background:rgba(255,196,0,.4)"></span>
+        </span>
+        <span class="bar-val" style="color:#448aff">2fn</span>
+        <span class="bar-val" style="color:#e040fb">0cls</span>
+        <span class="bar-val" style="color:#ffc400">0imp</span>
+      </div>
+    </div>
+    <div style="font-family:var(--mono);font-size:.55rem;color:var(--text3);margin-top:.75rem">
+      Total for src/requests/: 72 functions &middot; 44 classes &middot; 282 imports. models.py and cookies.py are the most method-heavy files. exceptions.py defines 25 exception classes.
+    </div>
+  </div>
+
+  <!-- GRAPH 2: Call graph as dependency arrows — REAL DATA -->
+  <div class="card card-glow" style="margin-bottom:1.5rem">
+    <div style="font-family:var(--mono);font-size:.65rem;color:var(--amber);margin-bottom:1rem;display:flex;align-items:center;gap:.5rem">
+      <span class="tag tag-amber">2</span> &lt;call_graph&gt; &mdash; cross-file dependencies (real data: 1,522 edges)
+    </div>
+    <div style="font-family:var(--mono);font-size:.55rem;color:var(--text3);margin-bottom:.75rem">Each row shows: file &rarr; files it calls into. Built by build_call_graph() from function call sites.</div>
+    <div class="dep-grid">
+      <div class="dep-from" style="background:rgba(68,138,255,.1);color:#448aff">sessions.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#80cbc4;border-color:rgba(128,203,196,.2)">_internal_utils</span>
+        <span class="dep-to" style="color:#e040fb;border-color:rgba(224,64,251,.2)">adapters</span>
+        <span class="dep-to" style="color:#ff5252;border-color:rgba(255,82,82,.2)">api</span>
+        <span class="dep-to" style="color:#ffc400;border-color:rgba(255,196,0,.2)">auth</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#26a69a;border-color:rgba(38,166,154,.2)">hooks</span>
+        <span class="dep-to" style="color:#00e676;border-color:rgba(0,230,118,.2)">models</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+        <span class="dep-to" style="color:#78909c;border-color:rgba(120,144,156,.2)">utils</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(0,230,118,.1);color:#00e676">models.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#80cbc4;border-color:rgba(128,203,196,.2)">_internal_utils</span>
+        <span class="dep-to" style="color:#e040fb;border-color:rgba(224,64,251,.2)">adapters</span>
+        <span class="dep-to" style="color:#ff5252;border-color:rgba(255,82,82,.2)">api</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#26a69a;border-color:rgba(38,166,154,.2)">hooks</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+        <span class="dep-to" style="color:#78909c;border-color:rgba(120,144,156,.2)">utils</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(224,64,251,.1);color:#e040fb">adapters.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#ffc400;border-color:rgba(255,196,0,.2)">auth</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#ef5350;border-color:rgba(239,83,80,.2)">exceptions</span>
+        <span class="dep-to" style="color:#00e676;border-color:rgba(0,230,118,.2)">models</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+        <span class="dep-to" style="color:#78909c;border-color:rgba(120,144,156,.2)">utils</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(255,196,0,.1);color:#ffc400">auth.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#80cbc4;border-color:rgba(128,203,196,.2)">_internal_utils</span>
+        <span class="dep-to" style="color:#e040fb;border-color:rgba(224,64,251,.2)">adapters</span>
+        <span class="dep-to" style="color:#ff5252;border-color:rgba(255,82,82,.2)">api</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#00e676;border-color:rgba(0,230,118,.2)">models</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+        <span class="dep-to" style="color:#78909c;border-color:rgba(120,144,156,.2)">utils</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(255,82,82,.1);color:#ff5252">api.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(255,145,0,.1);color:#ff9100">cookies.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#80cbc4;border-color:rgba(128,203,196,.2)">_internal_utils</span>
+        <span class="dep-to" style="color:#ff5252;border-color:rgba(255,82,82,.2)">api</span>
+        <span class="dep-to" style="color:#00e676;border-color:rgba(0,230,118,.2)">models</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(120,144,156,.1);color:#78909c">utils.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#ff5252;border-color:rgba(255,82,82,.2)">api</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#00e676;border-color:rgba(0,230,118,.2)">models</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(239,83,80,.1);color:#ef5350">exceptions.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#e040fb;border-color:rgba(224,64,251,.2)">adapters</span>
+        <span class="dep-to" style="color:#ffc400;border-color:rgba(255,196,0,.2)">auth</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#00e676;border-color:rgba(0,230,118,.2)">models</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(179,157,219,.1);color:#b39ddb">structures.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#e040fb;border-color:rgba(224,64,251,.2)">adapters</span>
+        <span class="dep-to" style="color:#ff5252;border-color:rgba(255,82,82,.2)">api</span>
+        <span class="dep-to" style="color:#ffc400;border-color:rgba(255,196,0,.2)">auth</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#ef5350;border-color:rgba(239,83,80,.2)">exceptions</span>
+        <span class="dep-to" style="color:#00e676;border-color:rgba(0,230,118,.2)">models</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(38,166,154,.1);color:#26a69a">hooks.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#ff5252;border-color:rgba(255,82,82,.2)">api</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+        <span class="dep-to" style="color:#448aff;border-color:rgba(68,138,255,.2)">sessions</span>
+        <span class="dep-to" style="color:#b39ddb;border-color:rgba(179,157,219,.2)">structures</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(144,164,174,.1);color:#90a4ae">help.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+      </div>
+
+      <div class="dep-from" style="background:rgba(189,189,189,.1);color:#bdbdbd">status_codes.py</div>
+      <div class="dep-arrows">
+        <span class="dep-arrow-icon">&rarr;</span>
+        <span class="dep-to" style="color:#ff9100;border-color:rgba(255,145,0,.2)">cookies</span>
+      </div>
+    </div>
+    <div style="font-family:var(--mono);font-size:.55rem;color:var(--text3);margin-top:.75rem">
+      sessions.py is the hub &mdash; it calls into 9 other modules. The graph is densely connected: most modules depend on each other through shared method names (get, copy, items, etc.).
+    </div>
+  </div>
+
+  <!-- GRAPH 3 + 4 + 5: tree, readme, configs (compact row) -->
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem;margin-bottom:2rem">
+    <div class="card">
+      <div style="font-family:var(--mono);font-size:.65rem;color:var(--magenta);margin-bottom:.5rem;display:flex;align-items:center;gap:.5rem">
+        <span class="tag tag-magenta">3</span> &lt;directory_tree&gt;
+      </div>
+      <div class="code-block" style="font-size:.6rem;max-height:200px;overflow-y:auto">
+<span class="fn">src/</span>
+  <span class="fn">requests/</span>
+    <span class="str">__init__.py</span>
+    <span class="str">__version__.py</span>
+    <span class="str">_internal_utils.py</span>
+    <span class="str">adapters.py</span>
+    <span class="str">api.py</span>
+    <span class="str">auth.py</span>
+    <span class="str">certs.py</span>
+    <span class="str">compat.py</span>
+    <span class="str">cookies.py</span>
+    <span class="str">exceptions.py</span>
+    <span class="str">help.py</span>
+    <span class="str">hooks.py</span>
+    <span class="str">models.py</span>
+    <span class="str">packages.py</span>
+    <span class="str">sessions.py</span>
+    <span class="str">status_codes.py</span>
+    <span class="str">structures.py</span>
+    <span class="str">utils.py</span>
+<span class="fn">tests/</span>
+  <span class="str">test_requests.py</span>
+  <span class="str">test_utils.py</span>
+  <span class="str">...</span> <span class="cm">(11 test files)</span>
+<span class="fn">docs/</span>
+  <span class="str">...</span> <span class="cm">(25 doc files)</span>
+<span class="str">pyproject.toml</span>
+<span class="str">setup.py</span>
+<span class="str">README.md</span>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-family:var(--mono);font-size:.65rem;color:var(--green);margin-bottom:.5rem;display:flex;align-items:center;gap:.5rem">
+        <span class="tag tag-green">4</span> &lt;readme&gt;
+      </div>
+      <div style="font-family:var(--mono);font-size:.6rem;color:var(--text2);line-height:1.5">
+        Full README.md text passed as-is. Contains project description, install instructions, usage examples, feature list. Primary source for the LLM to understand what the project does.
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-family:var(--mono);font-size:.65rem;color:var(--red);margin-bottom:.5rem;display:flex;align-items:center;gap:.5rem">
+        <span class="tag tag-red">5</span> &lt;config_files&gt;
+      </div>
+      <div style="font-family:var(--mono);font-size:.6rem;color:var(--text2);line-height:1.5">
+        pyproject.toml + setup.py + requirements.txt concatenated. Contains package name, version, build system, dependencies (urllib3, certifi, chardet, idna).
+      </div>
+    </div>
+  </div>
+
+  <!-- Call tree -->
+  <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);letter-spacing:2px;text-transform:uppercase;margin-bottom:.75rem">
+    Call tree: how the graph above resolves for requests.get(url)
+  </div>
+
+  <div class="call-tree">
+    <div style="font-family:var(--mono);font-size:.55rem;color:var(--text3);margin-bottom:1rem">Each arrow below is an edge in the call_graph &mdash; the LLM uses this to understand how modules connect</div>
+
+    <!-- Root -->
+    <div class="ct-root">
+      <div class="ct-node">
+        <span class="ct-dot" style="border-color:#ff5252;background:#ff5252"></span>
+        <span class="ct-label" style="color:#ff5252;font-size:.9rem;font-weight:600">requests.get(url)</span>
+        <span class="ct-file">api.py</span>
+        <span class="ct-desc">user calls this</span>
+      </div>
+
+      <div class="ct-level">
+        <div class="ct-node">
+          <span class="ct-dot" style="border-color:#ff5252;background:transparent"></span>
+          <span class="ct-label" style="color:#ff5252">api.request("GET", url)</span>
+          <span class="ct-file">api.py</span>
+          <span class="ct-desc">all HTTP methods funnel here</span>
+        </div>
+
+        <div class="ct-level">
+          <div class="ct-node">
+            <span class="ct-dot" style="border-color:#448aff;background:#448aff"></span>
+            <span class="ct-label" style="color:#448aff">Session()</span>
+            <span class="ct-file">sessions.py</span>
+            <span class="ct-desc">creates a new session</span>
+          </div>
+
+          <div class="ct-level">
+            <div class="ct-node">
+              <span class="ct-dot" style="border-color:#78909c;background:transparent"></span>
+              <span class="ct-label" style="color:#78909c">default_headers()</span>
+              <span class="ct-file">utils.py</span>
+            </div>
+            <div class="ct-node">
+              <span class="ct-dot" style="border-color:#26a69a;background:transparent"></span>
+              <span class="ct-label" style="color:#26a69a">default_hooks()</span>
+              <span class="ct-file">hooks.py</span>
+            </div>
+            <div class="ct-node">
+              <span class="ct-dot" style="border-color:#ff9100;background:transparent"></span>
+              <span class="ct-label" style="color:#ff9100">cookiejar_from_dict({})</span>
+              <span class="ct-file">cookies.py</span>
+            </div>
+            <div class="ct-node">
+              <span class="ct-dot" style="border-color:#e040fb;background:transparent"></span>
+              <span class="ct-label" style="color:#e040fb">HTTPAdapter()</span>
+              <span class="ct-file">adapters.py</span>
+              <span class="ct-desc">mounts for http:// and https://</span>
+            </div>
+          </div>
+
+          <div class="ct-node">
+            <span class="ct-dot" style="border-color:#448aff;background:#448aff"></span>
+            <span class="ct-label" style="color:#448aff">Session.request("GET", url)</span>
+            <span class="ct-file">sessions.py</span>
+            <span class="ct-desc">main orchestrator</span>
+          </div>
+
+          <div class="ct-level">
+            <div class="ct-node">
+              <span class="ct-dot" style="border-color:#00e676;background:transparent"></span>
+              <span class="ct-label" style="color:#00e676">Request()</span>
+              <span class="ct-file">models.py</span>
+              <span class="ct-desc">user-facing request object</span>
+            </div>
+
+            <div class="ct-node">
+              <span class="ct-dot" style="border-color:#448aff;background:transparent"></span>
+              <span class="ct-label" style="color:#448aff">Session.prepare_request()</span>
+              <span class="ct-file">sessions.py</span>
+            </div>
+
+            <div class="ct-level">
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#00e676;background:#00e676"></span>
+                <span class="ct-label" style="color:#00e676">PreparedRequest.prepare()</span>
+                <span class="ct-file">models.py</span>
+                <span class="ct-desc">builds the actual HTTP request</span>
+              </div>
+
+              <div class="ct-level">
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#00e676;background:transparent"></span>
+                  <span class="ct-label" style="color:#00e676">.prepare_url()</span>
+                  <span class="ct-desc">encode URL, params</span>
+                </div>
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#00e676;background:transparent"></span>
+                  <span class="ct-label" style="color:#00e676">.prepare_headers()</span>
+                  <span class="ct-desc">&rarr; <span style="color:#26a69a">CaseInsensitiveDict()</span></span>
+                </div>
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#00e676;background:transparent"></span>
+                  <span class="ct-label" style="color:#00e676">.prepare_body()</span>
+                  <span class="ct-desc">&rarr; <span style="color:#78909c">super_len()</span></span>
+                </div>
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#00e676;background:transparent"></span>
+                  <span class="ct-label" style="color:#00e676">.prepare_auth()</span>
+                  <span class="ct-desc">&rarr; <span style="color:#ffc400">HTTPBasicAuth()</span></span>
+                </div>
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#00e676;background:transparent"></span>
+                  <span class="ct-label" style="color:#00e676">.prepare_cookies()</span>
+                  <span class="ct-desc">&rarr; <span style="color:#ff9100">get_cookie_header()</span></span>
+                </div>
+              </div>
+
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#ff9100;background:transparent"></span>
+                <span class="ct-label" style="color:#ff9100">merge_cookies()</span>
+                <span class="ct-file">cookies.py</span>
+              </div>
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#26a69a;background:transparent"></span>
+                <span class="ct-label" style="color:#26a69a">merge_setting()</span>
+                <span class="ct-file">sessions.py</span>
+              </div>
+            </div>
+
+            <div class="ct-node">
+              <span class="ct-dot" style="border-color:#448aff;background:#448aff"></span>
+              <span class="ct-label" style="color:#448aff">Session.send(prepared_request)</span>
+              <span class="ct-file">sessions.py</span>
+              <span class="ct-desc">sends it over the wire</span>
+            </div>
+
+            <div class="ct-level">
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#78909c;background:transparent"></span>
+                <span class="ct-label" style="color:#78909c">resolve_proxies()</span>
+                <span class="ct-file">utils.py</span>
+              </div>
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#448aff;background:transparent"></span>
+                <span class="ct-label" style="color:#448aff">Session.get_adapter()</span>
+                <span class="ct-desc">finds HTTPAdapter for URL scheme</span>
+              </div>
+
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#e040fb;background:#e040fb"></span>
+                <span class="ct-label" style="color:#e040fb">HTTPAdapter.send()</span>
+                <span class="ct-file">adapters.py</span>
+                <span class="ct-desc">actual HTTP transport via urllib3</span>
+              </div>
+
+              <div class="ct-level">
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#e040fb;background:transparent"></span>
+                  <span class="ct-label" style="color:#e040fb">.get_connection()</span>
+                  <span class="ct-desc">TLS context, connection pool</span>
+                </div>
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#e040fb;background:transparent"></span>
+                  <span class="ct-label" style="color:#e040fb">.cert_verify()</span>
+                  <span class="ct-desc">verify SSL certificates</span>
+                </div>
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#e040fb;background:transparent"></span>
+                  <span class="ct-label" style="color:#e040fb">.request_url()</span>
+                  <span class="ct-desc">&rarr; <span style="color:#78909c">urldefragauth()</span></span>
+                </div>
+                <div class="ct-node">
+                  <span class="ct-dot" style="border-color:#e040fb;background:transparent"></span>
+                  <span class="ct-label" style="color:#e040fb">.build_response()</span>
+                  <span class="ct-desc">wraps urllib3 response</span>
+                </div>
+                <div class="ct-level">
+                  <div class="ct-node">
+                    <span class="ct-dot" style="border-color:#00e676;background:#00e676"></span>
+                    <span class="ct-label" style="color:#00e676">Response()</span>
+                    <span class="ct-file">models.py</span>
+                    <span class="ct-desc">creates the response object</span>
+                  </div>
+                  <div class="ct-node">
+                    <span class="ct-dot" style="border-color:#26a69a;background:transparent"></span>
+                    <span class="ct-label" style="color:#26a69a">CaseInsensitiveDict()</span>
+                    <span class="ct-file">structures.py</span>
+                    <span class="ct-desc">for response headers</span>
+                  </div>
+                  <div class="ct-node">
+                    <span class="ct-dot" style="border-color:#78909c;background:transparent"></span>
+                    <span class="ct-label" style="color:#78909c">get_encoding_from_headers()</span>
+                    <span class="ct-file">utils.py</span>
+                  </div>
+                  <div class="ct-node">
+                    <span class="ct-dot" style="border-color:#ff9100;background:transparent"></span>
+                    <span class="ct-label" style="color:#ff9100">extract_cookies_to_jar()</span>
+                    <span class="ct-file">cookies.py</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#26a69a;background:transparent"></span>
+                <span class="ct-label" style="color:#26a69a">dispatch_hook("response")</span>
+                <span class="ct-file">hooks.py</span>
+                <span class="ct-desc">run response callbacks</span>
+              </div>
+              <div class="ct-node">
+                <span class="ct-dot" style="border-color:#ff9100;background:transparent"></span>
+                <span class="ct-label" style="color:#ff9100">extract_cookies_to_jar()</span>
+                <span class="ct-file">cookies.py</span>
+                <span class="ct-desc">persist cookies to session</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Return -->
+      <div style="margin-top:.75rem;padding-top:.75rem;border-top:1px solid rgba(255,255,255,.06)">
+        <div class="ct-node" style="padding-left:0">
+          <span class="ct-dot" style="border-color:#00e676;background:#00e676"></span>
+          <span class="ct-label" style="color:#00e676;font-size:.9rem;font-weight:600">Return: Response</span>
+          <span class="ct-file">models.py</span>
+          <span class="ct-desc">with .text, .json(), .status_code, .headers, .cookies</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Processing steps — REAL DATA -->
+  <div class="real-steps">
+    <div class="real-step" style="border-color:var(--cyan)">
+      <h4 style="color:var(--cyan)">1. Download</h4>
+      <p>ZIP from GitHub API<br><strong>121 files</strong> extracted<br>Binary files auto-skipped via UTF-8 decode</p>
+    </div>
+    <div class="real-step" style="border-color:var(--amber)">
+      <h4 style="color:var(--amber)">2. Filter</h4>
+      <p>Skip node_modules/, .venv/, .git/<br>Skip .pyc, .png, lock files<br><span style="color:var(--green)"><strong>120 files</strong> pass to analysis</span></p>
+    </div>
+    <div class="real-step" style="border-color:var(--magenta)">
+      <h4 style="color:var(--magenta)">3. Analyze</h4>
+      <p>Python AST parser<br><strong>72 classes, 164 functions</strong><br><strong>1,522 call graph edges</strong></p>
+    </div>
+    <div class="real-step" style="border-color:var(--red)">
+      <h4 style="color:var(--red)">4. Summarize</h4>
+      <p><strong>~94K tokens</strong> &gt; 64K limit<br>Strategy: <strong>MAP-REDUCE</strong><br>Split into <strong>2 chunks</strong> + merge</p>
+    </div>
+  </div>
+
+  <!-- Expected output -->
+  <div style="margin-top:2rem;font-family:var(--mono);font-size:.6rem;color:var(--text3);letter-spacing:2px;margin-bottom:.5rem">EXPECTED OUTPUT</div>
+  <div class="code-block" style="border-left:3px solid var(--green)">
+<span class="op">{</span>
+  <span class="str">"summary"</span><span class="op">:</span> <span class="str">"Requests is a Python HTTP library for human-friendly web requests,
+    supporting sessions, auth, cookies, and redirects."</span><span class="op">,</span>
+  <span class="str">"technologies"</span><span class="op">:</span> <span class="op">[</span><span class="str">"Python"</span><span class="op">,</span> <span class="str">"urllib3"</span><span class="op">,</span> <span class="str">"certifi"</span><span class="op">,</span> <span class="str">"chardet"</span><span class="op">,</span> <span class="str">"idna"</span><span class="op">],</span>
+  <span class="str">"structure"</span><span class="op">:</span> <span class="str">"Core logic in src/requests/ — api.py for public API,
+    sessions.py for connections, models.py for Request/Response,
+    adapters.py for urllib3 transport."</span>
+<span class="op">}</span>
+  </div>
+</section>
+
+<!-- ===== FILE FILTERING ===== -->
+<section id="filters">
+  <div class="section-label">Filtering</div>
+  <div class="section-title">File <em>Filter</em> Pipeline</div>
+  <div class="section-desc">Before analysis, files pass through three filter layers. This dramatically reduces noise and token count by eliminating build artifacts, lock files, images, and dependency directories.</div>
+
+  <div class="card card-glow">
+    <div class="funnel" id="filterFunnel">
+      <div class="funnel-stage">
+        <div class="funnel-label">ALL FILES</div>
+        <div class="funnel-bar" style="width:100%;background:rgba(0,229,255,.12);color:var(--cyan)">
+          100% of repository files enter the pipeline
+        </div>
+      </div>
+      <div class="funnel-arrow">FILTER: Skip Directories</div>
+      <div class="funnel-stage">
+        <div class="funnel-label" style="color:var(--red)">REMOVED</div>
+        <div class="funnel-bar" style="width:70%;background:var(--red-dim);color:var(--red);font-size:.6rem">
+          node_modules/ .git/ __pycache__/ .venv/ venv/ dist/ build/ .next/ .nuxt/ vendor/
+        </div>
+      </div>
+      <div class="funnel-arrow">FILTER: Skip Filenames</div>
+      <div class="funnel-stage">
+        <div class="funnel-label" style="color:var(--amber)">REMOVED</div>
+        <div class="funnel-bar" style="width:50%;background:var(--amber-dim);color:var(--amber);font-size:.6rem">
+          package-lock.json yarn.lock poetry.lock Cargo.lock .DS_Store pnpm-lock.yaml
+        </div>
+      </div>
+      <div class="funnel-arrow">FILTER: Skip Extensions</div>
+      <div class="funnel-stage">
+        <div class="funnel-label" style="color:var(--magenta)">REMOVED</div>
+        <div class="funnel-bar" style="width:40%;background:var(--magenta-dim);color:var(--magenta);font-size:.6rem">
+          .pyc .whl .min.js .min.css .map .png .jpg .gif .svg .woff .ttf .eot
+        </div>
+      </div>
+      <div class="funnel-arrow">PASS</div>
+      <div class="funnel-stage">
+        <div class="funnel-label" style="color:var(--green)">ANALYZED</div>
+        <div class="funnel-bar" style="width:25%;background:var(--green-dim);color:var(--green)">
+          Source code files proceed to language-specific parsers
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== LLM PROMPTING ===== -->
+<section id="prompts">
+  <div class="section-label">LLM Integration</div>
+  <div class="section-title">Prompt <em>Templates</em></div>
+  <div class="section-desc">Three XML-structured prompt templates handle different scenarios. All enforce JSON Schema output via the Nebius API's response_format parameter, guaranteeing valid structured output.</div>
+
+  <div class="prompt-cards">
+    <div class="prompt-card">
+      <div class="prompt-card-header">
+        <div class="prompt-icon" style="background:var(--green-dim);color:var(--green)">SP</div>
+        <div>
+          <h4>Single-Pass</h4>
+          <div style="font-family:var(--mono);font-size:.6rem;color:var(--text3)">prompts/single_pass.py</div>
+        </div>
+      </div>
+      <div class="prompt-card-body">
+        <div class="prompt-section">
+          <div class="prompt-section-label">System Prompt</div>
+          <div style="font-size:.75rem;color:var(--text2)">Software architect analyzing a complete codebase</div>
+        </div>
+        <div class="prompt-section">
+          <div class="prompt-section-label">User Prompt Sections</div>
+          <div class="prompt-tag">&lt;readme&gt;</div>
+          <div class="prompt-tag">&lt;directory_tree&gt;</div>
+          <div class="prompt-tag">&lt;file_analysis&gt;</div>
+          <div class="prompt-tag">&lt;call_graph&gt;</div>
+          <div class="prompt-tag">&lt;config_files&gt;</div>
+        </div>
+        <div class="prompt-section">
+          <div class="prompt-section-label">Output</div>
+          <div class="prompt-tag" style="border-color:rgba(0,230,118,.2);color:var(--green)">RepoSummary JSON</div>
+        </div>
+        <div style="margin-top:.5rem;font-family:var(--mono);font-size:.6rem;color:var(--text3)">
+          Used when tokens &le; 64K<br>
+          temp=0.2 &middot; max_tokens=1024
+        </div>
+      </div>
+    </div>
+
+    <div class="prompt-card">
+      <div class="prompt-card-header">
+        <div class="prompt-icon" style="background:var(--amber-dim);color:var(--amber)">CH</div>
+        <div>
+          <h4>Chunk (Map)</h4>
+          <div style="font-family:var(--mono);font-size:.6rem;color:var(--text3)">prompts/chunk.py</div>
+        </div>
+      </div>
+      <div class="prompt-card-body">
+        <div class="prompt-section">
+          <div class="prompt-section-label">System Prompt</div>
+          <div style="font-size:.75rem;color:var(--text2)">Architect analyzing ONE CHUNK of a large codebase</div>
+        </div>
+        <div class="prompt-section">
+          <div class="prompt-section-label">User Prompt Sections</div>
+          <div class="prompt-tag">&lt;chunk_index&gt;</div>
+          <div class="prompt-tag">&lt;dir_overview&gt;</div>
+          <div class="prompt-tag">&lt;file_analysis&gt;</div>
+          <div class="prompt-tag">&lt;call_graph&gt;</div>
+        </div>
+        <div class="prompt-section">
+          <div class="prompt-section-label">Output</div>
+          <div class="prompt-tag" style="border-color:rgba(255,196,0,.2);color:var(--amber)">Partial Summary</div>
+        </div>
+        <div style="margin-top:.5rem;font-family:var(--mono);font-size:.6rem;color:var(--text3)">
+          No README/configs (save for reduce)<br>
+          Runs in parallel (max 5)
+        </div>
+      </div>
+    </div>
+
+    <div class="prompt-card">
+      <div class="prompt-card-header">
+        <div class="prompt-icon" style="background:var(--magenta-dim);color:var(--magenta)">RD</div>
+        <div>
+          <h4>Reduce (Merge)</h4>
+          <div style="font-family:var(--mono);font-size:.6rem;color:var(--text3)">prompts/reduce.py</div>
+        </div>
+      </div>
+      <div class="prompt-card-body">
+        <div class="prompt-section">
+          <div class="prompt-section-label">System Prompt</div>
+          <div style="font-size:.75rem;color:var(--text2)">Architect merging partial summaries into final</div>
+        </div>
+        <div class="prompt-section">
+          <div class="prompt-section-label">User Prompt Sections</div>
+          <div class="prompt-tag">&lt;readme&gt;</div>
+          <div class="prompt-tag">&lt;directory_tree&gt;</div>
+          <div class="prompt-tag">&lt;config_files&gt;</div>
+          <div class="prompt-tag">&lt;partial_summaries&gt;</div>
+        </div>
+        <div class="prompt-section">
+          <div class="prompt-section-label">Output</div>
+          <div class="prompt-tag" style="border-color:rgba(224,64,251,.2);color:var(--magenta)">Final RepoSummary</div>
+        </div>
+        <div style="margin-top:.5rem;font-family:var(--mono);font-size:.6rem;color:var(--text3)">
+          Trims earlier summaries if oversized<br>
+          Runs once after all chunks complete
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== DATA MODELS ===== -->
+<section id="models">
+  <div class="section-label">Data Structures</div>
+  <div class="section-title">Pydantic <em>Models</em></div>
+  <div class="section-desc">All data flows through strictly-typed Pydantic models. These enforce validation at every boundary: file analysis, LLM input/output, and API responses.</div>
+
+  <div class="model-cards">
+    <div class="model-card">
+      <div class="model-card-header">
+        <h4 style="color:var(--cyan)">FunctionInfo</h4>
+        <span class="tag tag-cyan">code_analyzer/models.py</span>
+      </div>
+      <div class="model-fields">
+        <div class="model-field"><span class="field-name">name</span><span class="field-type">str</span><span class="field-default">required</span></div>
+        <div class="model-field"><span class="field-name">file_path</span><span class="field-type">str</span><span class="field-default">required</span></div>
+        <div class="model-field"><span class="field-name">line_number</span><span class="field-type">int</span><span class="field-default">= 0</span></div>
+        <div class="model-field"><span class="field-name">calls</span><span class="field-type">list[str]</span><span class="field-default">= []</span></div>
+        <div class="model-field"><span class="field-name">docstring</span><span class="field-type">Optional[str]</span><span class="field-default">= None</span></div>
+      </div>
+    </div>
+
+    <div class="model-card">
+      <div class="model-card-header">
+        <h4 style="color:var(--amber)">ClassInfo</h4>
+        <span class="tag tag-amber">code_analyzer/models.py</span>
+      </div>
+      <div class="model-fields">
+        <div class="model-field"><span class="field-name">name</span><span class="field-type">str</span><span class="field-default">required</span></div>
+        <div class="model-field"><span class="field-name">file_path</span><span class="field-type">str</span><span class="field-default">required</span></div>
+        <div class="model-field"><span class="field-name">bases</span><span class="field-type">list[str]</span><span class="field-default">= []</span></div>
+        <div class="model-field"><span class="field-name">properties</span><span class="field-type">list[PropertyInfo]</span><span class="field-default">= []</span></div>
+        <div class="model-field"><span class="field-name">methods</span><span class="field-type">list[FunctionInfo]</span><span class="field-default">= []</span></div>
+        <div class="model-field"><span class="field-name">docstring</span><span class="field-type">Optional[str]</span><span class="field-default">= None</span></div>
+      </div>
+      <div class="model-relations">
+        <span class="tag tag-cyan" style="font-size:.55rem">contains FunctionInfo[]</span>
+        <span class="tag tag-green" style="font-size:.55rem">contains PropertyInfo[]</span>
+      </div>
+    </div>
+
+    <div class="model-card">
+      <div class="model-card-header">
+        <h4 style="color:var(--magenta)">FileAnalysis</h4>
+        <span class="tag tag-magenta">code_analyzer/models.py</span>
+      </div>
+      <div class="model-fields">
+        <div class="model-field"><span class="field-name">path</span><span class="field-type">str</span><span class="field-default">required</span></div>
+        <div class="model-field"><span class="field-name">imports</span><span class="field-type">list[str]</span><span class="field-default">= []</span></div>
+        <div class="model-field"><span class="field-name">functions</span><span class="field-type">list[FunctionInfo]</span><span class="field-default">= []</span></div>
+        <div class="model-field"><span class="field-name">classes</span><span class="field-type">list[ClassInfo]</span><span class="field-default">= []</span></div>
+        <div class="model-field"><span class="field-name">snippet</span><span class="field-type">Optional[str]</span><span class="field-default">= None</span></div>
+      </div>
+      <div class="model-relations">
+        <span class="tag tag-cyan" style="font-size:.55rem">contains FunctionInfo[]</span>
+        <span class="tag tag-amber" style="font-size:.55rem">contains ClassInfo[]</span>
+      </div>
+    </div>
+
+    <div class="model-card">
+      <div class="model-card-header">
+        <h4 style="color:var(--green)">RepoSummary</h4>
+        <span class="tag tag-green">llm_client/models.py</span>
+      </div>
+      <div class="model-fields">
+        <div class="model-field"><span class="field-name">summary</span><span class="field-type">str</span><span class="field-default">required</span></div>
+        <div class="model-field"><span class="field-name">technologies</span><span class="field-type">list[str]</span><span class="field-default">required</span></div>
+        <div class="model-field"><span class="field-name">structure</span><span class="field-type">str</span><span class="field-default">required</span></div>
+      </div>
+      <div class="model-relations">
+        <span class="tag tag-blue" style="font-size:.55rem">API response model</span>
+        <span class="tag tag-magenta" style="font-size:.55rem">JSON Schema enforced</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Error handling -->
+  <div style="margin-top:3rem">
+    <div style="font-family:var(--mono);font-size:.65rem;color:var(--text3);letter-spacing:2px;margin-bottom:1rem">HTTP ERROR CODES</div>
+    <div class="error-grid">
+      <div class="error-item" style="border-color:var(--amber)"><div class="code" style="color:var(--amber)">400</div><div class="desc">Invalid GitHub URL format</div></div>
+      <div class="error-item" style="border-color:var(--red)"><div class="code" style="color:var(--red)">404</div><div class="desc">Repository not found</div></div>
+      <div class="error-item" style="border-color:var(--magenta)"><div class="code" style="color:var(--magenta)">422</div><div class="desc">Malformed request body</div></div>
+      <div class="error-item" style="border-color:var(--cyan)"><div class="code" style="color:var(--cyan)">502</div><div class="desc">GitHub/LLM API error</div></div>
+      <div class="error-item" style="border-color:var(--text3)"><div class="code" style="color:var(--text3)">504</div><div class="desc">Request timeout (300s)</div></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+// ===== CALL GRAPH FORCE-DIRECTED =====
+(function(){
+  const canvas = document.getElementById('callGraphCanvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, dpr;
+
+  function resize(){
+    dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    W = rect.width; H = rect.height;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const fileColors = {
+    'app.py': '#00e5ff',
+    'utils.py': '#ffc400',
+    'db.py': '#e040fb'
+  };
+
+  const nodes = [
+    {id:'app.py:main',label:'main',file:'app.py',x:W*.3,y:H*.3,vx:0,vy:0},
+    {id:'app.py:process_data',label:'process_data',file:'app.py',x:W*.4,y:H*.5,vx:0,vy:0},
+    {id:'utils.py:validate',label:'validate',file:'utils.py',x:W*.55,y:H*.25,vx:0,vy:0},
+    {id:'utils.py:format_output',label:'format_output',file:'utils.py',x:W*.65,y:H*.55,vx:0,vy:0},
+    {id:'db.py:query',label:'query',file:'db.py',x:W*.5,y:H*.7,vx:0,vy:0},
+    {id:'db.py:connect',label:'connect',file:'db.py',x:W*.7,y:H*.75,vx:0,vy:0},
+  ];
+
+  const edges = [
+    {from:'app.py:main',to:'app.py:process_data'},
+    {from:'app.py:main',to:'utils.py:validate'},
+    {from:'app.py:process_data',to:'db.py:query'},
+    {from:'app.py:process_data',to:'utils.py:format_output'},
+    {from:'db.py:query',to:'db.py:connect'},
+    {from:'utils.py:validate',to:'utils.py:format_output'},
+  ];
+
+  let dragging = null;
+  let mouseX = 0, mouseY = 0;
+
+  canvas.addEventListener('mousedown', e => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    for(const n of nodes){
+      if(Math.hypot(n.x-x,n.y-y) < 28){dragging = n; break;}
+    }
+  });
+  canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left; mouseY = e.clientY - rect.top;
+    if(dragging){dragging.x = mouseX; dragging.y = mouseY;}
+  });
+  canvas.addEventListener('mouseup', () => {dragging = null;});
+  canvas.addEventListener('mouseleave', () => {dragging = null;});
+
+  function getNode(id){return nodes.find(n=>n.id===id);}
+
+  function simulate(){
+    const k = .001, repulse = 8000, damp = .92, center = .0005;
+    for(let i=0;i<nodes.length;i++){
+      for(let j=i+1;j<nodes.length;j++){
+        let dx = nodes[j].x - nodes[i].x, dy = nodes[j].y - nodes[i].y;
+        let dist = Math.max(Math.hypot(dx,dy), 1);
+        let f = repulse / (dist * dist);
+        nodes[i].vx -= dx/dist*f; nodes[i].vy -= dy/dist*f;
+        nodes[j].vx += dx/dist*f; nodes[j].vy += dy/dist*f;
+      }
+    }
+    for(const e of edges){
+      const a = getNode(e.from), b = getNode(e.to);
+      let dx = b.x-a.x, dy = b.y-a.y, dist = Math.hypot(dx,dy);
+      let f = (dist - 120) * k;
+      a.vx += dx/dist*f; a.vy += dy/dist*f;
+      b.vx -= dx/dist*f; b.vy -= dy/dist*f;
+    }
+    for(const n of nodes){
+      if(n===dragging) continue;
+      n.vx += (W/2 - n.x) * center;
+      n.vy += (H/2 - n.y) * center;
+      n.vx *= damp; n.vy *= damp;
+      n.x += n.vx; n.y += n.vy;
+      n.x = Math.max(40, Math.min(W-40, n.x));
+      n.y = Math.max(40, Math.min(H-40, n.y));
+    }
+  }
+
+  function drawArrow(ax,ay,bx,by,color){
+    const angle = Math.atan2(by-ay,bx-ax);
+    const len = Math.hypot(bx-ax,by-ay);
+    const shorten = 26;
+    const ex = ax + Math.cos(angle)*(len-shorten);
+    const ey = ay + Math.sin(angle)*(len-shorten);
+    const sx = ax + Math.cos(angle)*shorten;
+    const sy = ay + Math.sin(angle)*shorten;
+
+    ctx.beginPath();
+    ctx.moveTo(sx,sy); ctx.lineTo(ex,ey);
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+    ctx.globalAlpha = .4; ctx.stroke(); ctx.globalAlpha = 1;
+
+    const arrowLen = 8, arrowAngle = .4;
+    ctx.beginPath();
+    ctx.moveTo(ex,ey);
+    ctx.lineTo(ex - arrowLen*Math.cos(angle-arrowAngle), ey - arrowLen*Math.sin(angle-arrowAngle));
+    ctx.moveTo(ex,ey);
+    ctx.lineTo(ex - arrowLen*Math.cos(angle+arrowAngle), ey - arrowLen*Math.sin(angle+arrowAngle));
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.globalAlpha = .6; ctx.stroke(); ctx.globalAlpha = 1;
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+
+    for(const e of edges){
+      const a = getNode(e.from), b = getNode(e.to);
+      drawArrow(a.x,a.y,b.x,b.y, 'rgba(255,255,255,.3)');
+    }
+
+    let hovered = null;
+    for(const n of nodes){
+      if(Math.hypot(n.x-mouseX,n.y-mouseY) < 28) hovered = n;
+    }
+
+    for(const n of nodes){
+      const col = fileColors[n.file];
+      const isHov = n === hovered;
+      const r = isHov ? 24 : 20;
+
+      ctx.beginPath(); ctx.arc(n.x,n.y,r+4,0,Math.PI*2);
+      ctx.fillStyle = col; ctx.globalAlpha = isHov ? .15 : .06;
+      ctx.fill(); ctx.globalAlpha = 1;
+
+      ctx.beginPath(); ctx.arc(n.x,n.y,r,0,Math.PI*2);
+      ctx.fillStyle = '#12151e';
+      ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = isHov ? 2 : 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.font = `${isHov?'600':'500'} ${isHov?11:10}px 'JetBrains Mono',monospace`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(n.label, n.x, n.y);
+
+      ctx.font = '500 8px "JetBrains Mono",monospace';
+      ctx.fillStyle = 'rgba(255,255,255,.3)';
+      ctx.fillText(n.file, n.x, n.y + r + 12);
+    }
+
+    simulate();
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+// ===== CHUNKING VISUALIZATION =====
+const chunkFiles = [
+  {name:'main.py',tokens:3200,color:'var(--cyan)'},
+  {name:'auth.py',tokens:5800,color:'var(--cyan)'},
+  {name:'models.py',tokens:8400,color:'var(--cyan)'},
+  {name:'routes.py',tokens:12000,color:'var(--amber)'},
+  {name:'utils.py',tokens:4500,color:'var(--amber)'},
+  {name:'config.py',tokens:1800,color:'var(--green)'},
+  {name:'db.py',tokens:15000,color:'var(--magenta)'},
+  {name:'tests.py',tokens:9200,color:'var(--magenta)'},
+];
+const CHUNK_BUDGET = 63429;
+let chunkStep = -1;
+let chunkState = [];
+let autoInterval = null;
+
+function renderChunkFiles(){
+  const el = document.getElementById('chunkFiles');
+  el.innerHTML = chunkFiles.map((f,i) => {
+    const packed = chunkState.find(s => s.fileIdx === i);
+    const opacity = packed ? '.3' : '1';
+    const bg = packed ? 'var(--bg)' : `rgba(${f.color === 'var(--cyan)' ? '0,229,255' : f.color === 'var(--amber)' ? '255,196,0' : f.color === 'var(--green)' ? '0,230,118' : '224,64,251'},.08)`;
+    const border = packed ? 'rgba(255,255,255,.03)' : `rgba(${f.color === 'var(--cyan)' ? '0,229,255' : f.color === 'var(--amber)' ? '255,196,0' : f.color === 'var(--green)' ? '0,230,118' : '224,64,251'},.2)`;
+    return `<div class="chunk-file" style="opacity:${opacity};background:${bg};border-color:${border}">
+      ${f.name}<div class="file-tokens">${f.tokens.toLocaleString()} tokens</div>
+    </div>`;
+  }).join('');
+}
+
+function renderChunkBuckets(){
+  const el = document.getElementById('chunkBuckets');
+  const buckets = {};
+  chunkState.forEach(s => {
+    if(!buckets[s.chunk]) buckets[s.chunk] = [];
+    buckets[s.chunk].push(s);
+  });
+
+  const numBuckets = Math.max(Object.keys(buckets).length, 1);
+  let html = '';
+  for(let i = 0; i < Math.max(numBuckets, 3); i++){
+    const items = buckets[i] || [];
+    const totalTokens = items.reduce((sum, s) => sum + chunkFiles[s.fileIdx].tokens, 0);
+    const pct = Math.min((totalTokens / CHUNK_BUDGET) * 100, 100);
+    const barColor = pct > 90 ? 'var(--amber)' : 'var(--cyan)';
+    html += `<div class="chunk-bucket" style="border-color:${items.length ? 'rgba(0,229,255,.15)' : 'rgba(255,255,255,.06)'}">
+      <div class="chunk-bucket-label">
+        <span style="color:${items.length ? 'var(--cyan)' : 'var(--text3)'}">Chunk ${i+1}</span>
+        <span>${totalTokens.toLocaleString()} / ${CHUNK_BUDGET.toLocaleString()}</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:.25rem">
+        ${items.map(s => `<span class="tag tag-cyan" style="font-size:.55rem">${chunkFiles[s.fileIdx].name}</span>`).join('')}
+      </div>
+      <div class="chunk-bucket-fill"><div class="chunk-bucket-fill-bar" style="width:${pct}%;background:${barColor}"></div></div>
+    </div>`;
+  }
+  el.innerHTML = html;
+}
+
+function resetChunking(){
+  chunkStep = -1;
+  chunkState = [];
+  if(autoInterval){clearInterval(autoInterval);autoInterval=null;}
+  renderChunkFiles();
+  renderChunkBuckets();
+  document.getElementById('chunkStatus').textContent = `Budget: ${CHUNK_BUDGET.toLocaleString()} tokens per chunk`;
+}
+
+function stepChunking(){
+  chunkStep++;
+  if(chunkStep >= chunkFiles.length) return;
+
+  let currentChunk = 0;
+  let totals = {};
+  chunkState.forEach(s => {
+    totals[s.chunk] = (totals[s.chunk]||0) + chunkFiles[s.fileIdx].tokens;
+  });
+
+  const existingChunks = Object.keys(totals).map(Number);
+  if(existingChunks.length === 0){
+    currentChunk = 0;
+  } else {
+    const lastChunk = Math.max(...existingChunks);
+    const lastTotal = totals[lastChunk] || 0;
+    if(lastTotal + chunkFiles[chunkStep].tokens > CHUNK_BUDGET){
+      currentChunk = lastChunk + 1;
+    } else {
+      currentChunk = lastChunk;
+    }
+  }
+
+  chunkState.push({fileIdx: chunkStep, chunk: currentChunk});
+  renderChunkFiles();
+  renderChunkBuckets();
+  document.getElementById('chunkStatus').textContent = `Packing: ${chunkFiles[chunkStep].name} → Chunk ${currentChunk+1}`;
+}
+
+function autoChunking(){
+  if(autoInterval){clearInterval(autoInterval);autoInterval=null;return;}
+  resetChunking();
+  autoInterval = setInterval(() => {
+    if(chunkStep >= chunkFiles.length - 1){
+      clearInterval(autoInterval); autoInterval = null;
+      document.getElementById('chunkStatus').textContent = `Done: ${new Set(chunkState.map(s=>s.chunk)).size} chunks created`;
+      return;
+    }
+    stepChunking();
+  }, 600);
+}
+
+resetChunking();
+
+// ===== STRATEGY SLIDER =====
+function updateStrategy(val){
+  val = parseInt(val);
+  const display = document.getElementById('tokenDisplay');
+  display.textContent = val.toLocaleString();
+
+  const sp = document.getElementById('singlePassCard');
+  const mr = document.getElementById('mapReduceCard');
+
+  if(val <= 64000){
+    sp.className = 'strategy-card active';
+    mr.className = 'strategy-card inactive';
+    display.style.color = 'var(--green)';
+    document.getElementById('singleLatency').textContent = val < 20000 ? '~6s' : val < 40000 ? '~10s' : '~15s';
+    document.getElementById('mrCalls').textContent = '-';
+    document.getElementById('mrChunks').textContent = '-';
+  } else {
+    sp.className = 'strategy-card inactive';
+    mr.className = 'strategy-card active';
+    display.style.color = 'var(--amber)';
+    const chunks = Math.ceil(val / 60000);
+    const calls = chunks + 1;
+    document.getElementById('mrCalls').textContent = calls;
+    document.getElementById('mrChunks').textContent = chunks;
+    document.getElementById('singleLatency').textContent = '-';
+  }
+}
+
+// (real example section uses pure HTML/CSS tree — no JS needed)
+
+// ===== NAV ACTIVE STATE =====
+const sections = document.querySelectorAll('section[id]');
+const navLinks = document.querySelectorAll('nav a');
+window.addEventListener('scroll', () => {
+  let current = '';
+  sections.forEach(s => {
+    if(window.scrollY >= s.offsetTop - 100) current = s.id;
+  });
+  navLinks.forEach(a => {
+    a.classList.toggle('active', a.getAttribute('href') === '#' + current);
+  });
+});
+</script>
+</body>
+</html>
